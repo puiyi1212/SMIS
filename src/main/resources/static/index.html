@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" class="auth-layout">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Mock Interview System (SMIS) | Log in</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
+  <link rel="stylesheet" href="css/login.css?v=auth-header-alignment">
+  <script src="js/script.js" defer></script>
+  <script src="js/login.js" defer></script>
+</head>
+<body class="login-page">
+  <header class="site-header">
+    <a class="site-brand" href="./">
+      <img src="images/smis-graduation-logo.png" width="34" height="34" alt="">
+      <span>Student Mock Interview System</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="#how-it-works" id="howItWorksLink">
+        <span class="nav-help-icon" aria-hidden="true">?</span>
+        <span>How it works</span>
+      </a>
+    </nav>
+  </header>
+  <main>
+    <div class="login-shell">
+      <section class="login-art" aria-labelledby="practice-heading">
+        <span class="practice-bubble" aria-hidden="true"></span>
+        <div class="practice-intro">
+          <h1 id="practice-heading">Practise for your<br> next intervi<span class="practice-impact"><span>e</span><span>w</span><span>.</span></span></h1>
+          <p>Meet your virtual interviewer and practise for the real thing.</p>
+        </div>
+        <div class="interview-host">
+          <span class="ringside-crowd" aria-hidden="true"></span>
+          <img src="images/smis-tuxedo-jab-left.png" width="1012" height="1554"
+               alt="A navy and white boxer cat jabbing to the left">
+          <span class="jab-trail" aria-hidden="true"></span>
+          <span class="jab-spark" aria-hidden="true"></span>
+        </div>
+      </section>
+      <section class="login-panel" id="sign-in" aria-labelledby="login-title">
+        <div class="login-card">
+          <div class="login-mark">
+            <img src="images/smis-graduation-logo.png" width="52" height="52" alt="">
+          </div>
+          <h2 id="login-title">Welcome to <strong>SMIS</strong></h2>
+          <p class="login-subtitle"><strong>User Login</strong> - Please enter your ID and password</p>
+          <form id="loginForm" class="login-form" method="post">
+            <label for="studentId">Student ID</label>
+            <input id="studentId" name="studentId" autocomplete="username" placeholder="Student ID" required>
+            <label for="password">Password</label>
+            <div class="password-field">
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+              <button id="togglePassword" class="password-toggle" type="button" aria-controls="password" aria-label="Show password"><span class="password-eye" aria-hidden="true"></span></button>
+            </div>
+            <button class="login-submit" type="submit">Login</button>
+            <p id="message" class="login-message" role="status"></p>
+          </form>
+          <p class="login-register">Don’t have an account? <a href="register.html">Register</a></p>
+        </div>
+      </section>
+    </div>
+    <section class="feature-row" id="how-it-works" aria-labelledby="feature-title" tabindex="-1">
+      <h2 id="feature-title">How interview practice works</h2>
+      <div class="feature-grid">
+        <article class="feature-tile">
+          <h3>Choose how to practise</h3>
+          <p>Choose speech practice or set up an AI interview with a virtual character, topic, and difficulty.</p>
+        </article>
+        <article class="feature-tile">
+          <h3>Speak and submit</h3>
+          <p>Record and submit a speech, or respond to questions from your virtual AI interviewer.</p>
+        </article>
+        <article class="feature-tile">
+          <h3>Review your performance</h3>
+          <p>Check your speech feedback or see your interview score, character reaction, and tips to improve.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
