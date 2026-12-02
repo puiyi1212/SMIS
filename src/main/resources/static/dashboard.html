@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard | SMIS</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
+  <link rel="stylesheet" href="css/style.css?v=tapered-wave">
+  <link rel="stylesheet" href="css/dashboard.css?v=soft-workspace-actions">
+  <script src="js/script.js?v=practice-summary" defer></script>
+  <script src="js/dashboard-performance.js?v=weekly-view" defer></script>
+</head>
+<body class="workspace-page dashboard-page">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="dashboard.html">
+        <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
+        <b>SMIS</b>
+      </a>
+      <nav aria-label="Main navigation">
+        <a class="active" href="dashboard.html" aria-current="page"><span class="sidebar-icon sidebar-icon--home" aria-hidden="true"></span>Dashboard</a>
+        <a href="speech.html"><span class="sidebar-icon sidebar-icon--microphone" aria-hidden="true"></span>Speech Studio</a>
+        <a href="interview.html"><span class="sidebar-icon sidebar-icon--gamepad" aria-hidden="true"></span>Interview Game</a>
+        <a href="history.html"><span class="sidebar-icon sidebar-icon--history" aria-hidden="true"></span>My History</a>
+      </nav>
+      <button class="logout" type="button" onclick="logout()"><span class="sidebar-icon sidebar-icon--logout" aria-hidden="true"></span>Log out</button>
+    </aside>
+    <main class="main-content">
+      <header class="topbar">
+        <h1 class="workspace-title"><span class="workspace-title__icon" aria-hidden="true"></span>Dashboard</h1>
+        <div class="avatar" id="avatar">S</div>
+      </header>
+
+      <section class="welcome" aria-labelledby="welcomeTitle">
+        <div class="welcome-copy">
+          <h2 id="welcomeTitle"><span id="welcomeName">Welcome back!</span> <img class="welcome-wave" src="images/dashboard-welcome-wave.png" width="50" height="48" alt=""></h2>
+          <p>Ready to level up your skills? Practise your speaking, ace your interview, and track your progress as you improve.</p>
+        </div>
+        <div class="welcome-art" aria-hidden="true">
+          <img src="images/dashboard-welcome-reference-cat.png" width="336" height="222" alt="" decoding="async">
+        </div>
+      </section>
+
+      <section class="stats" aria-label="Practice statistics">
+        <div class="stat-card">
+          <div class="stat-medallion" aria-hidden="true"><i class="sidebar-icon sidebar-icon--microphone"></i></div>
+          <div class="stat-copy">
+            <strong id="speechPractices">—</strong>
+            <p>Speech Practices</p>
+            <small id="speechPracticeChange" class="stat-change" hidden></small>
+          </div>
+          <canvas id="speechCountTrend" class="stat-trend" width="240" height="88" role="img" aria-label="Daily speech practice counts over the last 7 days" hidden></canvas>
+        </div>
+        <div class="stat-card">
+          <div class="stat-medallion" aria-hidden="true"><i class="stat-gamepad"></i></div>
+          <div class="stat-copy">
+            <strong id="totalInterviews">—</strong>
+            <p>Interviews Completed</p>
+            <small id="interviewCountChange" class="stat-change" hidden></small>
+          </div>
+          <canvas id="interviewCountTrend" class="stat-trend" width="240" height="88" role="img" aria-label="Daily completed interview counts over the last 7 days" hidden></canvas>
+        </div>
+        <div class="stat-card">
+          <div class="stat-medallion" aria-hidden="true"><i class="sidebar-icon stat-icon-star"></i></div>
+          <div class="stat-copy">
+            <strong id="speechAverage">—</strong><small id="speechScoreScale" class="stat-scale" hidden> / 100</small>
+            <p>Speech Average</p>
+            <small id="speechAverageChange" class="stat-change" hidden></small>
+          </div>
+          <canvas id="speechAverageTrend" class="stat-trend" width="240" height="88" role="img" aria-label="Daily average speech scores over the last 7 days" hidden></canvas>
+        </div>
+        <div class="stat-card">
+          <div class="stat-medallion" aria-hidden="true"><i class="sidebar-icon stat-icon-trophy"></i></div>
+          <div class="stat-copy">
+            <strong id="averageScore">—</strong><small id="interviewScoreScale" class="stat-scale" hidden> / 100</small>
+            <p>Interview Average</p>
+            <small id="interviewAverageChange" class="stat-change" hidden></small>
+          </div>
+          <canvas id="interviewAverageTrend" class="stat-trend" width="240" height="88" role="img" aria-label="Daily average interview scores over the last 7 days" hidden></canvas>
+        </div>
+      </section>
+
+      <section class="practice-section" aria-label="Practice and performance">
+        <div class="practice-grid">
+          <article class="practice-card practice-card--speech" aria-labelledby="speechPracticeTitle">
+            <div class="practice-card__copy">
+              <span class="practice-card__icon" aria-hidden="true"><i class="sidebar-icon sidebar-icon--microphone"></i></span>
+              <h3 id="speechPracticeTitle">Speech Studio</h3>
+              <p id="speechPracticeDescription">Record or upload a speech and get an AI score and feedback.</p>
+              <a class="practice-card__action" href="speech.html" aria-describedby="speechPracticeDescription">Start practising <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="practice-card__art" aria-hidden="true">
+              <span class="practice-card__wave">
+                <i style="--level:16%"></i><i style="--level:24%"></i><i style="--level:43%"></i>
+                <i style="--level:32%"></i><i style="--level:59%"></i><i style="--level:78%"></i>
+                <i style="--level:52%"></i><i style="--level:91%"></i><i style="--level:68%"></i>
+                <i style="--level:84%"></i><i style="--level:49%"></i><i style="--level:65%"></i>
+                <i style="--level:35%"></i><i style="--level:22%"></i><i style="--level:14%"></i>
+              </span>
+              <img src="images/dashboard-practice-microphone-v3.webp" width="525" height="640" alt="" decoding="async" loading="lazy">
+            </div>
+          </article>
+          <article class="practice-card practice-card--interview" aria-labelledby="interviewPracticeTitle">
+            <div class="practice-card__copy">
+              <span class="practice-card__icon" aria-hidden="true"><i class="sidebar-icon sidebar-icon--gamepad"></i></span>
+              <h3 id="interviewPracticeTitle">Interview Game</h3>
+              <p id="interviewPracticeDescription">Answer mock interview questions and get a scored AI review.</p>
+              <a class="practice-card__action" href="interview.html" aria-describedby="interviewPracticeDescription">Start interview <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="practice-card__mascot" aria-hidden="true">
+              <img src="images/dashboard-interview-reference-peek.png" width="232" height="198" alt="" decoding="async" loading="lazy">
+            </div>
+          </article>
+          <section class="performance-card" aria-labelledby="performanceTitle">
+            <div class="performance-card__header">
+              <h3 id="performanceTitle">
+                <span class="performance-card__icon" aria-hidden="true"><i></i><i></i><i></i></span>
+                Your Performance
+              </h3>
+              <select id="performancePeriod" aria-label="Performance period">
+                <option value="0">This Week</option>
+                <option value="-7">Last Week</option>
+              </select>
+            </div>
+            <ul class="performance-card__legend" aria-hidden="true">
+              <li>Speech</li>
+              <li>Interview</li>
+            </ul>
+            <div class="performance-card__chart">
+              <canvas id="performanceChart" aria-hidden="true"></canvas>
+              <p id="performanceStatus" role="status">Loading scores…</p>
+            </div>
+            <div class="performance-card__data">
+              <table>
+                <caption>Daily average scores out of 100</caption>
+                <thead><tr><th scope="col">Date</th><th scope="col">Speech</th><th scope="col">Interview</th></tr></thead>
+                <tbody id="performanceData"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="recent-activity" aria-labelledby="activityTitle">
+        <div class="section-heading recent-activity__heading">
+          <h2 id="activityTitle">Recent Activity</h2>
+          <a href="history.html">View All <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="recent-activity__card">
+          <p id="recentActivityStatus" class="recent-activity__status" role="status">Loading activity…</p>
+          <ul id="recentActivityRows" class="recent-activity__list"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
