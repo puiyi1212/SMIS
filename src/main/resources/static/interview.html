@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Interview Game | SMIS</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
+<link rel="stylesheet" href="css/style.css?v=tapered-wave">
+<link rel="stylesheet" href="css/interview-room.css?v=next-question"></head>
+<body class="workspace-page"><div class="app-shell"><aside class="sidebar">
+      <a class="brand" href="dashboard.html">
+        <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
+        <b>SMIS</b>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="dashboard.html"><span class="sidebar-icon sidebar-icon--home" aria-hidden="true"></span>Dashboard</a>
+        <a href="speech.html"><span class="sidebar-icon sidebar-icon--microphone" aria-hidden="true"></span>Speech Studio</a>
+        <a href="interview.html" class="active" aria-current="page"><span class="sidebar-icon sidebar-icon--gamepad" aria-hidden="true"></span>Interview Game</a>
+        <a href="history.html"><span class="sidebar-icon sidebar-icon--history" aria-hidden="true"></span>My History</a>
+      </nav>
+      <button class="logout" type="button" onclick="logout()"><span class="sidebar-icon sidebar-icon--logout" aria-hidden="true"></span>Log out</button>
+    </aside>
+    <main class="main-content">
+      <header class="topbar"><h1 class="workspace-title"><span class="workspace-title__icon" aria-hidden="true"></span>Interview Game</h1></header>
+      <section class="panel interview-setup" aria-labelledby="setupTitle">
+        <h2 id="setupTitle">Set up your interview</h2>
+        <label for="category">Interview category</label>
+        <select id="category" onchange="loadQuestions()"><option value="">Select a category</option></select>
+        <p id="questionLoadStatus" class="muted" role="status"></p>
+      </section>
+      <section id="questionArea" class="panel interview-questions hidden" aria-labelledby="questionText">
+        <div class="question-top">
+          <span class="eyebrow">YOUR QUESTION</span>
+          <button id="nextQuestion" class="question-next" type="button" onclick="advanceQuestion()" disabled>Next <span aria-hidden="true">→</span></button>
+        </div>
+        <div id="questionProgress" class="progress-track" role="progressbar" aria-label="Question progress"><div id="progressBar"></div></div>
+        <h2 id="questionText" class="question-text" aria-live="polite"></h2>
+      </section>
+    </main>
+  </div>
+  <script src="js/script.js?v=next-question"></script>
+</body>
+</html>
