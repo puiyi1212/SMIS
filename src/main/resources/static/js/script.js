@@ -102,50 +102,103 @@ function showStatChange(element, change) {
 let questionLoadVersion = 0;
 let interviewQuestions = [];
 let currentQuestionIndex = 0;
+let selectedCategory = "";
+let selectedDifficulty = "medium";
+let interviewCategories = [];
+
 async function loadCategories() {
-    const select = document.getElementById("category");
-    if (!select) return;
+    const grid = document.getElementById("categoryGrid");
+    if (!grid) return;
+    const status = document.getElementById("categoryStatus");
     try {
-        const categories = await apiRequest("/categories");
-        for (const category of categories) {
-            const option = document.createElement("option");
-            option.value = category;
-            option.textContent = category;
-            select.append(option);
-        }
+        interviewCategories = await apiRequest("/categories");
+        status.textContent = "";
+        grid.innerHTML = interviewCategories.map(category => `
+            <button type="button" class="category-card" role="radio" aria-checked="false"
+                data-category="${escapeHtml(category.name)}">
+                <strong>${escapeHtml(category.name)}</strong>
+                <small>${escapeHtml(category.description)}</small>
+            </button>`).join("");
+        grid.addEventListener("click", event => {
+            const card = event.target.closest(".category-card");
+            if (!card) return;
+            selectCategory(card.dataset.category);
+        });
+        updateStartButton();
     } catch (error) {
-        document.getElementById("questionLoadStatus").textContent = "Could not load categories. Refresh to try again.";
+        status.textContent = "Could not load categories. Refresh to try again.";
     }
 }
-async function loadQuestions() {
-    const category = document.getElementById("category").value;
+
+function selectCategory(name) {
+    selectedCategory = name;
+    document.querySelectorAll(".category-select .category-card").forEach(card =>
+        card.setAttribute("aria-checked", String(card.dataset.category === name)));
+    resetQuestionArea();
+    updateStartButton();
+}
+
+function updateStartButton() {
+    const start = document.getElementById("startInterview");
+    if (!start) return;
+    start.disabled = !selectedCategory;
+}
+
+function initDifficultyPicker() {
+    const grid = document.getElementById("difficultyGrid");
+    if (!grid) return;
+    grid.addEventListener("click", event => {
+        const card = event.target.closest(".difficulty-card");
+        if (!card) return;
+        selectedDifficulty = card.dataset.difficulty;
+        grid.querySelectorAll(".difficulty-card").forEach(other =>
+            other.setAttribute("aria-checked", String(other === card)));
+        resetQuestionArea();
+    });
+}
+
+function resetQuestionArea() {
+    document.getElementById("questionArea").classList.add("hidden");
+    interviewQuestions = [];
+    currentQuestionIndex = 0;
+}
+
+async function generateInterviewQuestions() {
+    if (!selectedCategory) return;
     const version = ++questionLoadVersion;
     const panel = document.getElementById("questionArea");
     const status = document.getElementById("questionLoadStatus");
-    panel.classList.add("hidden");
-    interviewQuestions = [];
-    currentQuestionIndex = 0;
-    status.textContent = category ? "Loading questions…" : "";
-    if (!category) return;
-
+    const startButton = document.getElementById("startInterview");
+    resetQuestionArea();
+    status.textContent = "Generating your questions with AI…";
+    startButton.disabled = true;
+    startButton.textContent = "Generating…";
     try {
-        const result = await apiRequest("/questions?category=" + encodeURIComponent(category));
+        const result = await apiRequest("/question-bank?category=" + encodeURIComponent(selectedCategory)
+            + "&difficulty=" + encodeURIComponent(selectedDifficulty), {method: "POST"});
         if (version !== questionLoadVersion) return;
         if (!result.success) {
-            status.textContent = result.message;
+            status.textContent = result.message || "Could not generate questions. Try again.";
             return;
         }
         const questions = result.data;
-        if (!questions.length) {
-            status.textContent = "No questions are available for this category.";
+        if (!Array.isArray(questions) || !questions.length) {
+            status.textContent = "The AI did not return any questions. Try again.";
             return;
         }
+        status.textContent = `${questions.length} AI-generated ${selectedDifficulty} questions for ${selectedCategory}.`;
         interviewQuestions = questions;
         showQuestion();
         panel.classList.remove("hidden");
-        status.textContent = "";
     } catch (error) {
-        if (version === questionLoadVersion) status.textContent = "Could not load questions. Choose a category to try again.";
+        if (version === questionLoadVersion) {
+            status.textContent = "Could not reach the AI service. Check the server and try again.";
+        }
+    } finally {
+        if (version === questionLoadVersion) {
+            startButton.disabled = !selectedCategory;
+            startButton.innerHTML = 'Generate questions <span aria-hidden="true">→</span>';
+        }
     }
 }
 function advanceQuestion() {
@@ -333,6 +386,9 @@ document.addEventListener("DOMContentLoaded",()=>{
     loadDashboard();
     loadRecentActivity();
     loadCategories();
+    initDifficultyPicker();
+    const startButton = document.getElementById("startInterview");
+    if (startButton) startButton.addEventListener("click", generateInterviewQuestions);
     loadHistory();
     renderResults();
 });

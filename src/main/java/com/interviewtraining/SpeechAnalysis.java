@@ -237,9 +237,8 @@ public class SpeechAnalysis {
                 }
             }
             for (String field : List.of("strengths", "weaknesses", "suggestions")) {
-                if (!review.path(field).isTextual() || review.path(field).asText().isBlank()) {
-                    return failure("The AI returned incomplete coaching feedback. Try again.");
-                }
+                if (!readFeedbackText(review, field).isBlank()) continue;
+                return failure("The AI returned incomplete coaching feedback. Try again.");
             }
             String evidence = review.path("evidence").asText().strip();
             if (evidence.isEmpty() || evidence.length() > 320 ||
@@ -265,6 +264,29 @@ public class SpeechAnalysis {
         String content = result == null ? "{}" : result.path("choices").path(0).path("message").path("content").asText("{}");
         JsonNode parsed = mapper.readTree(content);
         return parsed == null ? mapper.createObjectNode() : parsed;
+    }
+
+    private String readFeedbackText(JsonNode review, String field) {
+        JsonNode node = review.path(field);
+        if (node.isTextual()) return node.asText().strip();
+        if (node.isArray()) {
+            String[] parts = new String[node.size()];
+            int count = 0;
+            for (JsonNode item : node) {
+                String text = item.isTextual() ? item.asText().strip() : item.toString();
+                if (!text.isBlank()) parts[count++] = "• " + text;
+            }
+            if (count == 0) return "";
+            StringBuilder joined = new StringBuilder();
+            for (int i = 0; i < count; i++) {
+                if (i > 0) joined.append('\n');
+                joined.append(parts[i]);
+            }
+            String text = joined.toString();
+            ((ObjectNode) review).put(field, text);
+            return text;
+        }
+        return "";
     }
 
     private MainServlet.ApiResponse failure(String message) {

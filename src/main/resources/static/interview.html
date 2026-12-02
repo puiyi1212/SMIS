@@ -20,8 +20,27 @@
       <header class="topbar"><h1 class="workspace-title"><span class="workspace-title__icon" aria-hidden="true"></span>Interview Game</h1></header>
       <section class="panel interview-setup" aria-labelledby="setupTitle">
         <h2 id="setupTitle">Set up your interview</h2>
-        <label for="category">Interview category</label>
-        <select id="category" onchange="loadQuestions()"><option value="">Select a category</option></select>
+        <p class="interview-setup__hint">Pick a category and a difficulty, and the AI will generate five fresh questions for your session.</p>
+        <p class="eyebrow">CATEGORY</p>
+        <div id="categoryGrid" class="category-select" role="radiogroup" aria-label="Interview category">
+          <p id="categoryStatus" class="muted" role="status">Loading categories…</p>
+        </div>
+        <p class="eyebrow">DIFFICULTY</p>
+        <div id="difficultyGrid" class="difficulty-select" role="radiogroup" aria-label="Interview difficulty">
+          <button type="button" class="difficulty-card difficulty-card--easy" role="radio" aria-checked="false" data-difficulty="easy">
+            <span class="difficulty-card__stars" aria-hidden="true">★</span>
+            <strong>Easy</strong><small> Warm-ups and openers. Ideal first run.</small>
+          </button>
+          <button type="button" class="difficulty-card difficulty-card--medium" role="radio" aria-checked="true" data-difficulty="medium">
+            <span class="difficulty-card__stars" aria-hidden="true">★★</span>
+            <strong>Medium</strong><small> Real interview depth. The default challenge.</small>
+          </button>
+          <button type="button" class="difficulty-card difficulty-card--hard" role="radio" aria-checked="false" data-difficulty="hard">
+            <span class="difficulty-card__stars" aria-hidden="true">★★★</span>
+            <strong>Hard</strong><small> Curveballs and pressure. For polished candidates.</small>
+          </button>
+        </div>
+        <button id="startInterview" class="interview-start" type="button" disabled>Generate questions <span aria-hidden="true">→</span></button>
         <p id="questionLoadStatus" class="muted" role="status"></p>
       </section>
       <section id="questionArea" class="panel interview-questions hidden" aria-labelledby="questionText">

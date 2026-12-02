@@ -13,6 +13,8 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -30,16 +32,19 @@ public class MainServlet {
     private final InterviewManager interviewManager;
     private final SpeechAnalysis speechAnalysis;
     private final JdbcTemplate database;
+    private final PracticeRepository practiceRepository;
     private final ZoneId reportingZone;
     private static final String STUDENT_ID = "studentId";
+    private static final DateTimeFormatter PRACTICE_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     public MainServlet(StudentManager studentManager, InterviewManager interviewManager, SpeechAnalysis speechAnalysis,
-                       JdbcTemplate database,
+                       JdbcTemplate database, PracticeRepository practiceRepository,
                        @Value("${smis.reporting-zone:Asia/Kuala_Lumpur}") String reportingZone) {
         this.studentManager = studentManager;
         this.interviewManager = interviewManager;
         this.speechAnalysis = speechAnalysis;
         this.database = database;
+        this.practiceRepository = practiceRepository;
         this.reportingZone = ZoneId.of(reportingZone);
     }
 
@@ -173,7 +178,7 @@ public class MainServlet {
     }
 
     @GetMapping("/categories")
-    public String[] categories(HttpServletRequest request) {
+    public Object categories(HttpServletRequest request) {
         requireStudentId(request);
         return interviewManager.getCategories();
     }
@@ -182,7 +187,7 @@ public class MainServlet {
     public ApiResponse questionBank(@RequestParam String category, @RequestParam String difficulty,
                                     HttpServletRequest request) {
         requireStudentId(request);
-        if (interviewManager.getQuestions(category) == null || !java.util.Set.of("easy", "medium", "hard").contains(difficulty)) {
+        if (!interviewManager.isValidCategory(category) || !isValidDifficulty(difficulty)) {
             return new ApiResponse(false, "Choose a valid category and difficulty.", null);
         }
         return speechAnalysis.generateQuestions(category, difficulty);
@@ -238,49 +243,97 @@ public class MainServlet {
         String studentId = requireStudentId(request);
         LocalDate today = LocalDate.now(reportingZone);
         LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        String from = weekStart.minusWeeks(1).toString();
-        String until = today.plusDays(1).toString();
-        List<DailyPractice> activity = database.query("""
-                SELECT practice_day,
-                    COUNT(CASE WHEN practice_kind = 'speech' THEN 1 END) AS speech_count,
-                    COUNT(CASE WHEN practice_kind = 'interview' THEN 1 END) AS interview_count,
-                    ROUND(AVG(CASE WHEN practice_kind = 'speech' AND score BETWEEN 0 AND 100 THEN score END), 1) AS speech_score,
-                    ROUND(AVG(CASE WHEN practice_kind = 'interview' AND score BETWEEN 0 AND 100 THEN score END), 1) AS interview_score
-                FROM (
-                    SELECT LEFT(created_at, 10) AS practice_day, 'speech' AS practice_kind, overall_score AS score
-                    FROM speech_practices
-                    WHERE student_id = ? AND created_at >= ? AND created_at < ?
-                    UNION ALL
-                    SELECT LEFT(completed_at, 10), 'interview', total_score
-                    FROM interview_sessions
-                    WHERE student_id = ? AND completed_at >= ? AND completed_at < ? AND status = 'Completed'
-                ) AS scored_practices
-                GROUP BY practice_day
-                ORDER BY practice_day
-                """, (row, index) -> new DailyPractice(row.getString("practice_day"),
-                row.getInt("speech_count"), row.getInt("interview_count"),
-                row.getObject("speech_score", Double.class), row.getObject("interview_score", Double.class)),
-                studentId, from, until, studentId, from, until);
-        List<PerformanceDay> scoredDays = activity.stream()
-                .filter(day -> day.speechScore() != null || day.interviewScore() != null)
-                .map(day -> new PerformanceDay(day.date(), day.speechScore(), day.interviewScore()))
-                .toList();
-        List<PracticeCountDay> practiceCounts = activity.stream()
-                .map(day -> new PracticeCountDay(day.date(), day.speechCount(), day.interviewCount()))
-                .toList();
+        LocalDate from = weekStart.minusWeeks(1);
+        LocalDate until = today.plusDays(1);
+        PracticeRecord[] records = practiceRepository.all(studentId);
+        DailyPractice[] activity = new DailyPractice[records.length];
+        int activityCount = 0;
+        for (PracticeRecord record : records) {
+            LocalDate practiceDate;
+            try {
+                practiceDate = LocalDateTime.parse(record.getDate(), PRACTICE_DATE_FORMAT).toLocalDate();
+            } catch (DateTimeParseException invalidDate) {
+                continue;
+            }
+            if (practiceDate.isBefore(from) || !practiceDate.isBefore(until)) continue;
+
+            String date = practiceDate.toString();
+            int dayIndex = 0;
+            while (dayIndex < activityCount && !activity[dayIndex].date.equals(date)) dayIndex++;
+            if (dayIndex == activityCount) {
+                activity[activityCount] = new DailyPractice(date);
+                activityCount++;
+            }
+
+            DailyPractice day = activity[dayIndex];
+            Double score = record.getScore();
+            boolean validScore = score != null && Double.isFinite(score) && score >= 0 && score <= 100;
+            if ("speech".equals(record.getKind())) {
+                day.speechCount++;
+                if (validScore) {
+                    day.speechScoreTotal += score;
+                    day.speechScoreCount++;
+                }
+            } else if ("interview".equals(record.getKind())) {
+                day.interviewCount++;
+                if (validScore) {
+                    day.interviewScoreTotal += score;
+                    day.interviewScoreCount++;
+                }
+            }
+        }
+
+        for (int i = 1; i < activityCount; i++) {
+            DailyPractice current = activity[i];
+            int j = i - 1;
+            while (j >= 0 && activity[j].date.compareTo(current.date) > 0) {
+                activity[j + 1] = activity[j];
+                j--;
+            }
+            activity[j + 1] = current;
+        }
+
+        PracticeCountDay[] practiceCounts = new PracticeCountDay[activityCount];
+        PerformanceDay[] scoredDays = new PerformanceDay[activityCount];
+        int scoredDayCount = 0;
+        for (int i = 0; i < activityCount; i++) {
+            DailyPractice day = activity[i];
+            practiceCounts[i] = new PracticeCountDay(day.date, day.speechCount, day.interviewCount);
+            Double speechScore = day.speechScoreCount == 0 ? null
+                    : Math.round(day.speechScoreTotal / day.speechScoreCount * 10.0) / 10.0;
+            Double interviewScore = day.interviewScoreCount == 0 ? null
+                    : Math.round(day.interviewScoreTotal / day.interviewScoreCount * 10.0) / 10.0;
+            if (speechScore != null || interviewScore != null) {
+                scoredDays[scoredDayCount] = new PerformanceDay(day.date, speechScore, interviewScore);
+                scoredDayCount++;
+            }
+        }
+        PerformanceDay[] compactScoredDays = new PerformanceDay[scoredDayCount];
+        for (int i = 0; i < scoredDayCount; i++) compactScoredDays[i] = scoredDays[i];
         return new ApiResponse(true, "Performance loaded.",
-                new PerformanceView(weekStart.toString(), scoredDays, today.toString(), practiceCounts));
+                new PerformanceView(weekStart.toString(), compactScoredDays, today.toString(), practiceCounts));
     }
 
-    public record PerformanceView(String weekStart, List<PerformanceDay> scoredDays,
-                                  String throughDate, List<PracticeCountDay> practiceCounts) {}
+    public record PerformanceView(String weekStart, PerformanceDay[] scoredDays,
+                                  String throughDate, PracticeCountDay[] practiceCounts) {}
 
     public record PerformanceDay(String date, Double speechScore, Double interviewScore) {}
 
     public record PracticeCountDay(String date, int speechCount, int interviewCount) {}
 
-    private record DailyPractice(String date, int speechCount, int interviewCount,
-                                 Double speechScore, Double interviewScore) {}
+    private static final class DailyPractice {
+        private final String date;
+        private int speechCount;
+        private int interviewCount;
+        private double speechScoreTotal;
+        private int speechScoreCount;
+        private double interviewScoreTotal;
+        private int interviewScoreCount;
+
+        private DailyPractice(String date) {
+            this.date = date;
+        }
+    }
 
     private record SpeechPracticeStats(int count, int currentCount, int previousCount,
                                        Double average, Double currentAverage, Double previousAverage) {}
@@ -293,13 +346,13 @@ public class MainServlet {
     @PostMapping("/submit")
     public ApiResponse submit(@RequestBody SubmitRequest request, HttpServletRequest httpRequest) {
         String studentId = requireStudentId(httpRequest);
-        if (interviewManager.getQuestions(request.category) == null)
+        if (!interviewManager.isValidCategory(request.category))
             return new ApiResponse(false, "Invalid interview category.", null);
         if (request.answers == null || request.answers.length != 5)
             return new ApiResponse(false, "Five answers are required.", null);
 
         String difficulty = request.difficulty == null ? "medium" : request.difficulty;
-        if (!"easy".equals(difficulty) && !"medium".equals(difficulty) && !"hard".equals(difficulty))
+        if (!isValidDifficulty(difficulty))
             return new ApiResponse(false, "Invalid interview difficulty.", null);
 
         for (String answer : request.answers) {
@@ -307,7 +360,16 @@ public class MainServlet {
                 return new ApiResponse(false, "Answer all five questions. Each answer must be 4,000 characters or fewer.", null);
             }
         }
-        String[] questions = interviewManager.getQuestions(request.category);
+        String[] questions = request.questions;
+        if (questions == null) questions = interviewManager.getQuestions(request.category);
+        if (questions == null || questions.length != request.answers.length) {
+            return new ApiResponse(false, "The questions for this interview are no longer available. Start a new interview.", null);
+        }
+        for (String question : questions) {
+            if (question == null || question.isBlank()) {
+                return new ApiResponse(false, "The questions for this interview are incomplete. Start a new interview.", null);
+            }
+        }
         ApiResponse review = speechAnalysis.reviewInterview(request.category, questions, request.answers);
         if (!review.success) return review;
         InterviewSession session = interviewManager.saveSession(studentId, request.category, difficulty,
@@ -315,6 +377,10 @@ public class MainServlet {
                 LocalDateTime.now(reportingZone));
 
         return new ApiResponse(true, "Interview submitted successfully.", new ResultView(session));
+    }
+
+    private static boolean isValidDifficulty(String difficulty) {
+        return "easy".equals(difficulty) || "medium".equals(difficulty) || "hard".equals(difficulty);
     }
 
     @GetMapping("/history")
@@ -386,6 +452,7 @@ public class MainServlet {
     }
     public static class SubmitRequest {
         public String category, difficulty;
+        public String[] questions;
         public String[] answers;
     }
     public static class ApiResponse {

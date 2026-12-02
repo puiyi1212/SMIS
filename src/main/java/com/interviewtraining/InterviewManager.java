@@ -29,9 +29,21 @@ public class InterviewManager {
         this.json = json;
     }
 
-    private final String[] categories = {
-            "Job Interview",
-            "Scholarship Interview"
+    public record InterviewCategory(String name, String description) {}
+
+    private static final InterviewCategory[] CATEGORIES = {
+            new InterviewCategory("Job Interview",
+                    "Common hiring questions for part-time and full-time roles."),
+            new InterviewCategory("Scholarship Interview",
+                    "Make your case for funding with confident, concrete answers."),
+            new InterviewCategory("University Admission",
+                    "Admissions and programme selection interviews."),
+            new InterviewCategory("Internship Interview",
+                    "Showcase your potential while experience is still growing."),
+            new InterviewCategory("Behavioral Interview",
+                    "STAR-style stories about how you work, lead, and grow."),
+            new InterviewCategory("Stress Interview",
+                    "Rapid curveballs that test composure under pressure.")
     };
 
     private final String[][] questions = {
@@ -51,15 +63,21 @@ public class InterviewManager {
             }
     };
 
-    public String[] getCategories() {
-        String[] copy = new String[categories.length];
-        for (int i = 0; i < categories.length; i++) copy[i] = categories[i];
-        return copy;
+    public InterviewCategory[] getCategories() {
+        return CATEGORIES.clone();
+    }
+
+    public boolean isValidCategory(String category) {
+        if (category == null) return false;
+        for (InterviewCategory entry : CATEGORIES) {
+            if (entry.name().equals(category)) return true;
+        }
+        return false;
     }
 
     public String[] getQuestions(String category) {
-        for (int i = 0; i < categories.length; i++) {
-            if (categories[i].equals(category)) {
+        for (int i = 0; i < questions.length; i++) {
+            if (CATEGORIES[i].name().equals(category)) {
                 String[] copy = new String[questions[i].length];
                 for (int j = 0; j < questions[i].length; j++) copy[j] = questions[i][j];
                 return copy;
