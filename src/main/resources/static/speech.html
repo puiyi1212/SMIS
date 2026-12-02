@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speech Studio | SMIS</title>
+  <link rel="stylesheet" href="css/style.css?v=tapered-wave">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
+  <link rel="stylesheet" href="css/speech.css?v=speech-review">
+  <script src="js/script.js?v=analysis-errors" defer></script>
+  <script src="js/speech.js?v=vocal-stability" defer></script>
+</head>
+<body class="workspace-page speech-page">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="dashboard.html">
+        <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
+        <b>SMIS</b>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="dashboard.html"><span class="sidebar-icon sidebar-icon--home" aria-hidden="true"></span>Dashboard</a>
+        <a href="speech.html" class="active" aria-current="page"><span class="sidebar-icon sidebar-icon--microphone" aria-hidden="true"></span>Speech Studio</a>
+        <a href="interview.html"><span class="sidebar-icon sidebar-icon--gamepad" aria-hidden="true"></span>Interview Game</a>
+        <a href="history.html"><span class="sidebar-icon sidebar-icon--history" aria-hidden="true"></span>My History</a>
+      </nav>
+      <button class="logout" id="speechLogout" type="button"><span class="sidebar-icon sidebar-icon--logout" aria-hidden="true"></span>Log out</button>
+    </aside>
+    <main class="main-content">
+      <header class="topbar"><h1 class="workspace-title"><span class="workspace-title__icon" aria-hidden="true"></span>Speech Studio</h1></header>
+      <section class="speech-studio" aria-labelledby="studioTitle">
+        <div>
+          <h2 id="studioTitle">Practice session</h2>
+          <div class="speech-setup">
+            <div>
+              <label for="speechType">Practice type</label>
+              <select id="speechType">
+                <option>Speech</option>
+                <option>Presentation</option>
+                <option value="Interview answer">Interview</option>
+              </select>
+              <p id="speechPrompt"></p>
+            </div>
+            <div>
+              <label for="speechUpload">Upload audio</label>
+              <input id="speechUpload" type="file" accept=".flac,.mp3,.mp4,.mpeg,.mpga,.m4a,.ogg,.wav,.webm" aria-describedby="audioLimit">
+              <small id="audioLimit">MP3, WAV, M4A, WebM and more · 20 MB max</small>
+            </div>
+          </div>
+          <div class="speech-wave">
+            <div class="wave-label" id="waveLabel">Microphone input</div>
+            <div class="wave-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <p class="speech-wave__caption" id="speechWaveCaption" aria-hidden="true" hidden></p>
+            <canvas id="waveform" width="900" height="260" aria-hidden="true"></canvas>
+            <output id="elapsed" aria-label="Elapsed time">00:00</output>
+          </div>
+          <div class="speech-controls" id="speechCaptureControls">
+            <button type="button" class="speech-icon-control" id="startSpeech" aria-label="Start recording" title="Start recording"></button>
+            <button type="button" class="speech-icon-control" id="pauseSpeech" aria-label="Pause recording" title="Pause recording" disabled></button>
+            <button type="button" class="speech-icon-control" id="stopSpeech" aria-label="Stop recording" title="Stop recording" disabled></button>
+          </div>
+          <section class="speech-player" id="speechPlayer" aria-label="Recording playback" hidden>
+            <audio id="speechPlayback" preload="metadata" hidden></audio>
+            <div class="speech-player__timeline">
+              <button type="button" class="speech-icon-control speech-player__play" id="speechPlay" aria-label="Play recording" title="Play"></button>
+              <span class="speech-player__time" id="speechPlaybackTime">00:00 / —</span>
+              <input id="speechSeek" type="range" aria-label="Playback position" min="0" max="1" step="0.01" value="0" disabled>
+            </div>
+            <div class="speech-player__actions">
+              <label for="speechSpeed">Speed</label>
+              <select id="speechSpeed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+              <button type="button" class="speech-icon-control" id="speechMute" aria-label="Mute recording" title="Mute">
+                <span class="sidebar-icon sidebar-icon--microphone speech-player__microphone" aria-hidden="true"></span>
+              </button>
+              <a id="speechDownload" class="speech-icon-control speech-player__download" download aria-label="Download recording" title="Download recording">
+                <span aria-hidden="true"></span>
+              </a>
+              <button type="button" id="replaceSpeech">Record again</button>
+            </div>
+          </section>
+          <section class="speech-review" aria-labelledby="reviewTitle">
+            <div>
+              <h2 id="reviewTitle">AI review</h2>
+              <p>Get a transcript, speech score, and feedback on structure, clarity, and content.</p>
+            </div>
+            <button type="button" id="analyseSpeech" disabled>Analyse recording</button>
+            <p id="analysisStatus" role="status"></p>
+            <div id="analysisResult" hidden>
+              <div id="speechReviewScore" class="speech-review-score" hidden>
+                <h3>Speech score <strong id="speechScore"></strong></h3>
+                <p id="speechScoreBreakdown"></p>
+                <p>Based on the transcript of your recording.</p>
+              </div>
+              <div id="analysisFeedback"></div>
+              <details class="speech-transcript" id="speechTranscript" hidden>
+                <summary>Transcript</summary>
+                <p id="speechTranscriptText"></p>
+                <ol id="speechTranscriptSegments" class="speech-transcript__segments" hidden></ol>
+                <p id="speechTranscriptTiming" class="muted" hidden>Timestamps are unavailable for this recording.</p>
+                <p id="speechTranscriptStatus" role="status"></p>
+              </details>
+            </div>
+          </section>
+        </div>
+        <aside class="speech-status" aria-labelledby="speechPerformanceTitle">
+          <h2 id="speechPerformanceTitle">Performance</h2>
+          <p id="speechStatus" role="status">Ready when you are.</p>
+          <div class="speech-metric speech-metric--confidence">
+            <div class="speech-metric__header">
+              <h3>Confidence</h3>
+            </div>
+            <strong id="speechConfidence">—</strong>
+            <div class="speech-confidence-meter" id="speechConfidenceMeter" aria-hidden="true"></div>
+          </div>
+          <details class="speech-delivery-method">
+            <summary>How confidence is measured</summary>
+            <p id="speechDeliveryHint"></p>
+            <p>The estimate is based on how you sound in the recording. Each check gets a score out of 100.</p>
+            <dl id="speechDeliveryDetails">
+              <div>
+                <dt>Speaking consistency (30%)</dt>
+                <dd data-delivery="speakingConsistency" hidden></dd>
+                <dd class="speech-factor-description">We compare your pace in two-second stretches of speech. A steadier pace scores higher.</dd>
+              </div>
+              <div>
+                <dt>Vocal stability (30%)</dt>
+                <dd data-delivery="vocalStability" hidden></dd>
+                <dd class="speech-factor-description">Natural emphasis is fine. Repeated, sudden jumps in how high or loud your voice sounds can lower the score.</dd>
+              </div>
+              <div>
+                <dt>Pauses (25%)</dt>
+                <dd data-delivery="pauseManagement" hidden></dd>
+                <dd class="speech-factor-description">Allows the first 1.5 seconds of each pause. Frequent or longer gaps while speaking lower the score.</dd>
+              </div>
+              <div>
+                <dt>Voice audibility (15%)</dt>
+                <dd data-delivery="voiceAudibility" hidden></dd>
+                <dd class="speech-factor-description">Checks quieter parts of your voice against background noise. Low voice levels, masking noise, and audio clipping lower the score.</dd>
+              </div>
+            </dl>
+            <p>Multiply each score by its weight, add the results, and round to one decimal place.</p>
+            <p>For example, (85 × 0.30) + (90 × 0.30) + (80 × 0.25) + (90 × 0.15) = 86.0%.</p>
+            <p>If a check is missing, we use the available scores and adjust their weights to add up to 100%.</p>
+          </details>
+          <div class="speech-metric speech-metric--pace">
+            <div class="speech-metric__header">
+              <h3>Speaking pace</h3>
+              <span id="speechPaceStatus" hidden></span>
+            </div>
+            <div class="speech-metric__value"><strong id="speechPace">—</strong><span aria-label="words per minute">wpm</span></div>
+            <div class="speech-pace-meter" aria-hidden="true"><span id="speechPaceMarker" hidden></span></div>
+            <div class="speech-pace-scale"><span aria-hidden="true">80</span><span>120–160 target</span><span aria-hidden="true">200</span></div>
+          </div>
+          <div class="speech-metric speech-metric--voice">
+            <h3>Voice tone &amp; pitch</h3>
+            <div aria-live="polite">
+              <dl id="speechVoiceMetrics" hidden>
+                <div><dt>Typical pitch</dt><dd id="speechTypicalPitch"></dd></div>
+                <div><dt>Pitch range</dt><dd id="speechPitchRange"></dd></div>
+                <div><dt>Volume variation</dt><dd id="speechVolumeRange"></dd></div>
+              </dl>
+              <p id="speechVoiceStatus">Analyse a recording to see voice measurements.</p>
+            </div>
+          </div>
+          <div class="speech-metric speech-metric--list">
+            <h3>Filler words</h3>
+            <p id="fillerStatus">Analyse a recording to detect fillers.</p>
+            <dl id="speechFillers"></dl>
+          </div>
+          <div class="speech-metric speech-metric--list">
+            <h3>Signal feed</h3>
+            <ul id="speechSignals"></ul>
+          </div>
+          <div class="speech-metric speech-metric--feedback">
+            <h3>Practice feedback</h3>
+            <p id="speechFeedback">Finish a recording for a practice tip.</p>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
