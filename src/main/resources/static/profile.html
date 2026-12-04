@@ -1,0 +1,173 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Player Profile | SMIS</title>
+
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap">
+
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/profile.css">
+</head>
+
+<body class="workspace-page profile-game-page">
+
+<main class="main-content profile-game">
+
+    <!-- TOP NAVIGATION -->
+    <header class="topbar">
+        <h1 class="workspace-title">PLAYER PROFILE</h1>
+        <a class="avatar" href="profile.html" aria-label="My profile">C</a>
+    </header>
+
+    <!-- GAME WORLD BANNER -->
+    <section class="player-banner">
+
+        <div class="banner-decoration banner-cloud">☁</div>
+        <div class="banner-decoration banner-star">★</div>
+
+        <div class="banner-copy">
+            <span class="game-label">YOUR ADVENTURE STARTS HERE</span>
+            <h2>Welcome, Player!</h2>
+            <p>Your SMIS journey, your progress, your profile.</p>
+        </div>
+
+        <img
+            class="banner-mascot"
+            src="images/dashboard-welcome-reference-cat.png"
+            alt="SMIS mascot"
+        >
+
+        <div class="banner-ground"></div>
+    </section>
+
+    <!-- PLAYER IDENTITY CARD -->
+    <section class="player-card">
+
+       <div class="player-avatar-area">
+
+    <div class="player-avatar" id="profilePicture">
+        <span id="avatarInitial">C</span>
+    </div>
+
+    <button type="button" class="avatar-edit" id="avatarMenuButton">
+        ✎
+    </button>
+
+    <div class="avatar-menu" id="avatarMenu" hidden>
+
+        <label for="pictureInput">
+            <span>📷</span> Change Picture
+        </label>
+
+      
+
+    </div>
+
+    <input type="file" id="pictureInput" accept="image/*" hidden>
+
+</div>
+
+        <div class="player-identity">
+            <span class="player-tag">SMIS PLAYER</span>
+            <h2 id="displayName">Your Name</h2>
+            <p id="displayStudentId">Student ID: —</p>
+            <span class="player-status">
+                <span class="status-dot"></span>
+                ACTIVE PLAYER
+            </span>
+        </div>
+
+        <div class="player-actions">
+            <button type="button" id="editButton">✎ Edit Profile</button>
+            <a href="dashboard.html" class="dashboard-button">
+                ← Dashboard
+            </a>
+        </div>
+
+    </section>
+
+    <!-- PROFILE CONTENT -->
+    <section class="player-content">
+
+        <!-- PERSONAL INFORMATION -->
+        <article class="game-panel">
+            <div class="panel-heading">
+                <div>
+                    <span class="panel-kicker">PLAYER DETAILS</span>
+                    <h3>👤 About Me</h3>
+                </div>
+                <span class="panel-decoration">★</span>
+            </div>
+
+            <form id="profileForm">
+
+                <div class="game-fields">
+
+                    <div class="game-field">
+                        <label for="studentId">Student ID</label>
+                        <input type="text" id="studentId"
+                               placeholder="Your student ID" disabled>
+                    </div>
+
+                    <div class="game-field">
+                        <label for="studentName">Player Name</label>
+                        <input type="text" id="studentName"
+                               placeholder="Your name" disabled>
+                    </div>
+
+                    <div class="game-field full-width">
+                        <label for="studentEmail">Email Address</label>
+                        <input type="email" id="studentEmail"
+                               placeholder="Your email address" disabled>
+                    </div>
+
+                </div>
+
+                <div class="form-actions" id="saveActions" hidden>
+                    <button type="submit">Save Changes</button>
+                    <button type="button" class="cancel-button" id="cancelButton">
+                        Cancel
+                    </button>
+                </div>
+
+                <p id="profileMessage" role="status"></p>
+
+            </form>
+        </article>
+
+       
+
+    </section>
+
+    <!-- ACCOUNT SETTINGS -->
+    <section class="game-panel account-panel">
+        <div class="panel-heading">
+            <div>
+                <span class="panel-kicker">PLAYER OPTIONS</span>
+                <h3>⚙ Account Settings</h3>
+            </div>
+        </div>
+
+        <div class="account-options">
+            <button type="button" id="removePicture">
+                Remove Profile Picture
+            </button>
+
+            <button type="button" id="deleteAccount" class="delete-account">
+                Delete Account
+            </button>
+        </div>
+    </section>
+
+</main>
+
+<script src="js/profile.js"></script>
+<script src="js/profile-ui.js"></script>
+
+</body>
+</html>
