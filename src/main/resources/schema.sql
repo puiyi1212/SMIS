@@ -2,7 +2,36 @@ CREATE TABLE IF NOT EXISTS students (
     student_id VARCHAR(191) NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     email VARCHAR(254) NOT NULL UNIQUE,
-    password_hash VARCHAR(128) NOT NULL
+    password_hash VARCHAR(128) NOT NULL,
+    profile_picture MEDIUMBLOB,
+    profile_picture_type VARCHAR(255),
+    profile_bio VARCHAR(140)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Add profile photo and bio storage to existing installations.
+SET @smis_student_profile_alter = CONCAT_WS(', ',
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_picture'),
+        NULL, 'ADD COLUMN profile_picture MEDIUMBLOB'),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_picture_type'),
+        NULL, 'ADD COLUMN profile_picture_type VARCHAR(255)'),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_bio'),
+        NULL, 'ADD COLUMN profile_bio VARCHAR(140)'));
+SET @smis_student_profile_sql = IF(@smis_student_profile_alter = '', 'SELECT 1',
+    CONCAT('ALTER TABLE students ', @smis_student_profile_alter));
+PREPARE smis_student_migrate FROM @smis_student_profile_sql;
+EXECUTE smis_student_migrate;
+DEALLOCATE PREPARE smis_student_migrate;
+
+-- A missing row uses the default cover. A row without an image hides the cover.
+CREATE TABLE IF NOT EXISTS student_profile_covers (
+    student_id VARCHAR(191) NOT NULL PRIMARY KEY,
+    cover_image MEDIUMBLOB,
+    image_type VARCHAR(32),
+    CONSTRAINT fk_profile_cover_student FOREIGN KEY (student_id)
+        REFERENCES students(student_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS speech_practices (
@@ -10,6 +39,8 @@ CREATE TABLE IF NOT EXISTS speech_practices (
     student_id VARCHAR(191) NOT NULL,
     `type` VARCHAR(120) NOT NULL,
     audio_format VARCHAR(12),
+    recording LONGBLOB,
+    ai_feedback TEXT,
     duration_seconds DECIMAL(10, 3) NOT NULL CHECK (duration_seconds >= 0),
     confidence_percent DECIMAL(5, 2) CHECK (confidence_percent BETWEEN 0 AND 100),
     pace_wpm DECIMAL(7, 2) CHECK (pace_wpm >= 0),
@@ -80,6 +111,18 @@ DEALLOCATE PREPARE smis_speech_migrate;
 
 SET @smis_speech_summary_alter = CONCAT_WS(', ',
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'ai_feedback'),
+        NULL, 'ADD COLUMN ai_feedback TEXT'),
+    CASE
+        WHEN NOT EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'recording')
+        THEN 'ADD COLUMN recording LONGBLOB'
+        WHEN EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'recording'
+            AND (DATA_TYPE <> 'longblob' OR IS_NULLABLE = 'NO'))
+        THEN 'MODIFY COLUMN recording LONGBLOB NULL'
+    END,
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'audio_format'),
         NULL, 'ADD COLUMN audio_format VARCHAR(12) AFTER `type`'),
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
@@ -108,9 +151,6 @@ DEALLOCATE PREPARE smis_speech_migrate;
 SET @smis_legacy_speech_review = EXISTS(
     SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'review');
-SET @smis_legacy_speech_recording = EXISTS(
-    SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'recording');
 
 SET @smis_speech_score_sql = IF(@smis_legacy_speech_review,
     'UPDATE speech_practices SET overall_score = CAST(JSON_UNQUOTE(JSON_EXTRACT(review, ''$.score'')) AS DECIMAL(5, 2))
@@ -123,14 +163,7 @@ PREPARE smis_speech_migrate FROM @smis_speech_score_sql;
 EXECUTE smis_speech_migrate;
 DEALLOCATE PREPARE smis_speech_migrate;
 
--- Legacy columns that contain data remain available for explicit cleanup.
-SET @smis_check_speech_recording = IF(@smis_legacy_speech_recording,
-    'SELECT EXISTS(SELECT 1 FROM speech_practices WHERE recording IS NOT NULL) INTO @smis_saved_speech_recording',
-    'SET @smis_saved_speech_recording = FALSE');
-PREPARE smis_speech_migrate FROM @smis_check_speech_recording;
-EXECUTE smis_speech_migrate;
-DEALLOCATE PREPARE smis_speech_migrate;
-
+-- Keep legacy reviews that still contain data.
 SET @smis_check_speech_review = IF(@smis_legacy_speech_review,
     'SELECT EXISTS(SELECT 1 FROM speech_practices WHERE review IS NOT NULL) INTO @smis_saved_speech_review',
     'SET @smis_saved_speech_review = FALSE');
@@ -138,17 +171,8 @@ PREPARE smis_speech_migrate FROM @smis_check_speech_review;
 EXECUTE smis_speech_migrate;
 DEALLOCATE PREPARE smis_speech_migrate;
 
-SET @smis_speech_legacy_alter = CONCAT_WS(', ',
-    CASE
-        WHEN @smis_legacy_speech_recording AND NOT @smis_saved_speech_recording THEN 'DROP COLUMN recording'
-        WHEN @smis_saved_speech_recording AND EXISTS(
-            SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME = 'speech_practices' AND COLUMN_NAME = 'recording' AND IS_NULLABLE = 'NO')
-            THEN 'MODIFY COLUMN recording LONGBLOB NULL'
-    END,
-    IF(@smis_legacy_speech_review AND NOT @smis_saved_speech_review, 'DROP COLUMN review', NULL));
-SET @smis_speech_legacy_sql = IF(@smis_speech_legacy_alter = '', 'SELECT 1',
-    CONCAT('ALTER TABLE speech_practices ', @smis_speech_legacy_alter));
+SET @smis_speech_legacy_sql = IF(@smis_legacy_speech_review AND NOT @smis_saved_speech_review,
+    'ALTER TABLE speech_practices DROP COLUMN review', 'SELECT 1');
 PREPARE smis_speech_migrate FROM @smis_speech_legacy_sql;
 EXECUTE smis_speech_migrate;
 DEALLOCATE PREPARE smis_speech_migrate;

@@ -8,7 +8,17 @@
     background: transparent;
 }
 
-.dashboard-page .avatar { background: var(--action-fill); color: var(--ink); }
+.dashboard-page .avatar {
+    overflow: hidden;
+    background: var(--action-fill);
+    color: var(--ink);
+}
+
+.dashboard-page .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
 
 .dashboard-page .welcome {
     position: relative;
@@ -390,7 +400,7 @@
 .recent-activity__list { margin: 0; padding: 0; list-style: none; }
 .recent-activity__item {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(64px, 23%) minmax(48px, 13%) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(64px, 23%) auto;
     align-items: center;
     gap: clamp(6px, 1.5vw, 18px);
     min-height: 52px;
@@ -410,8 +420,7 @@
 .recent-activity__icon--interview { background: var(--tan-pale); color: var(--tan-ink); }
 .recent-activity__info strong { display: block; color: var(--navy); font-size: .875rem; }
 .recent-activity__date { display: block; margin-top: 1px; color: var(--muted); font-size: .75rem; }
-.recent-activity__score,
-.recent-activity__view {
+.recent-activity__score {
     padding: 4px 9px;
     border-radius: 999px;
     font-size: .76rem;
@@ -421,55 +430,8 @@
 }
 .recent-activity__score { justify-self: start; min-width: 64px; background: #e0f0df; color: #214d36; }
 .recent-activity__score--empty { background: var(--pale); color: var(--muted); }
-.recent-activity__view {
-    justify-self: end;
-    min-width: 48px;
-    border: 1px solid var(--line);
-    background: #f5f6fa;
-    color: var(--navy);
-}
-.recent-activity__view:is(:hover, :focus-visible) { background: #e7edf7; }
-.recent-activity__options { position: relative; grid-column: 4; }
-.recent-activity__options summary {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #f2f3f7;
-    color: var(--navy);
-    font-size: 1.1rem;
-    line-height: 1;
-    list-style: none;
-    cursor: pointer;
-}
-.recent-activity__options summary::-webkit-details-marker { display: none; }
-.recent-activity__options summary:is(:hover, :focus-visible) { background: #e7edf7; }
-.recent-activity__popover {
-    position: absolute;
-    z-index: 2;
-    top: calc(100% + 5px);
-    right: 0;
-    width: max-content;
-    padding: 5px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--surface);
-    box-shadow: 0 5px 15px #18284426;
-}
-.recent-activity__popover button {
-    padding: 6px 8px;
-    border-radius: 5px;
-    background: transparent;
-    color: #963a4c;
-    font-size: .8rem;
-}
-.recent-activity__popover button:hover:enabled { background: var(--pale); }
-.recent-activity__popover small { display: block; padding: 0 8px 4px; color: var(--muted); }
-.recent-activity__popover small:empty { display: none; }
-
 @media (max-width: 540px) {
-    .recent-activity__item { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+    .recent-activity__item { grid-template-columns: minmax(0, 1fr) auto auto; }
 }
 
 .performance-card {

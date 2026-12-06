@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My History | SMIS</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
-<link rel="stylesheet" href="css/style.css?v=tapered-wave">
-<link rel="stylesheet" href="css/history.css"></head>
+<link rel="stylesheet" href="css/style.css?v=mobile-nav">
+<link rel="stylesheet" href="css/history.css?v=practice-actions"></head>
 <body class="workspace-page"><div class="app-shell"><aside class="sidebar">
       <a class="brand" href="dashboard.html">
         <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
@@ -24,7 +24,6 @@
           <h2 id="historyIntroTitle">Every session, one place.</h2>
           <p>Track your scores over time, review assessment details, and manage your practice records.</p>
         </div>
-        <button class="history-action" type="button" id="addPracticeButton"><span aria-hidden="true">＋</span> Add practice</button>
       </section>
 
       <section class="history-stats" aria-label="Practice summary">
@@ -36,23 +35,32 @@
 
       <section class="panel history-chart-panel" aria-labelledby="historyChartTitle">
         <div class="history-section-heading">
-          <div><p class="eyebrow">SCORES OVER TIME</p><h2 id="historyChartTitle">Your progress</h2></div>
+          <div><p class="eyebrow">PRACTICE OVER TIME</p><h2 id="historyChartTitle">Your progress</h2></div>
           <div class="history-chart-controls">
             <ul class="history-legend" aria-label="Chart legend">
-              <li><span class="history-legend__dot history-legend__dot--speech"></span>Speech</li>
-              <li><span class="history-legend__dot history-legend__dot--interview"></span>Interview</li>
+              <li><span class="history-legend__symbol history-legend__symbol--speech"></span>Speech</li>
+              <li><span class="history-legend__symbol history-legend__symbol--interview"></span>Interview</li>
             </ul>
             <div class="history-range-picker" role="group" aria-label="Chart time range">
-              <button type="button" data-range="day">Day</button>
+              <button type="button" data-range="day" aria-pressed="false">Day</button>
               <button type="button" data-range="week" class="active" aria-pressed="true">Week</button>
-              <button type="button" data-range="month">Month</button>
-              <button type="button" data-range="year">Year</button>
+              <button type="button" data-range="month" aria-pressed="false">Month</button>
+              <button type="button" data-range="year" aria-pressed="false">Year</button>
             </div>
           </div>
         </div>
+        <div id="historyPeriodNav" class="history-period-nav" role="group" aria-label="Browse chart dates" hidden>
+          <button type="button" class="secondary" id="historyPreviousPeriod" aria-label="Previous period">‹</button>
+          <span id="historyPeriodLabel" aria-live="polite"></span>
+          <button type="button" class="secondary" id="historyNextPeriod" aria-label="Next period" disabled>›</button>
+        </div>
         <p id="historyChartStatus" class="history-status" role="status">Loading score history…</p>
-        <div class="history-chart-wrap">
-          <svg id="historyChart" class="history-chart" viewBox="0 0 900 280" role="img" aria-labelledby="historyChartTitle"></svg>
+        <div id="historyChartWrap" class="history-chart-wrap" hidden>
+          <svg id="historyChart" class="history-chart" viewBox="0 0 900 280" role="group" aria-labelledby="historyChartTitle" aria-describedby="historyChartDescription"></svg>
+          <div id="historyChartLabel" class="history-chart-label" aria-hidden="true" hidden>
+            <strong></strong>
+            <span></span>
+          </div>
         </div>
       </section>
 
@@ -61,7 +69,7 @@
         <p id="historyTableStatus" class="history-status" role="status"></p>
         <div class="table-wrap"><table>
           <thead><tr>
-            <th scope="col">Practice</th><th scope="col">Date</th><th scope="col">Score</th>
+            <th scope="col">Practice</th><th scope="col">Date and time</th><th scope="col">Overall score</th>
             <th scope="col">Assessment details</th><th scope="col">Actions</th>
           </tr></thead>
           <tbody id="practiceRows"><tr><td colspan="5">Loading activity…</td></tr></tbody>
@@ -70,42 +78,34 @@
     </main>
   </div>
 
-  <dialog id="practiceDialog" class="history-dialog" aria-labelledby="practiceDialogTitle">
-    <form id="practiceForm" class="history-dialog__form">
-      <div class="history-dialog__heading">
-        <div><p class="eyebrow" id="practiceDialogEyebrow">NEW PRACTICE</p><h2 id="practiceDialogTitle">Add practice</h2></div>
-        <button class="history-dialog__close secondary" type="button" data-close-dialog aria-label="Close">×</button>
+  <dialog id="practiceDialog" class="practice-dialog history-edit-dialog" aria-labelledby="practiceDialogTitle" aria-describedby="practiceEditSummary">
+    <form id="practiceForm" class="practice-dialog__form">
+      <header class="practice-dialog__header">
+        <h2 id="practiceDialogTitle">Edit date and time</h2>
+        <p id="practiceEditSummary"></p>
+      </header>
+      <div class="practice-dialog__body">
+        <div class="history-edit-dialog__fields">
+          <div>
+            <label for="practiceDate">Date</label>
+            <input id="practiceDate" name="date" type="date" required autofocus>
+          </div>
+          <div>
+            <label for="practiceTime">Time</label>
+            <input id="practiceTime" name="time" type="time" required>
+          </div>
+        </div>
+        <div class="history-edit-dialog__score">
+          <span>Overall score</span>
+          <strong id="practiceScore"></strong>
+        </div>
+        <p id="practiceStatus" class="history-status" role="status"></p>
       </div>
-      <label for="practiceKind">Practice kind</label>
-      <select id="practiceKind" name="kind" required>
-        <option value="speech">Speech Practice</option>
-        <option value="interview">AI Interview</option>
-      </select>
-      <label for="practiceType">Practice type</label>
-      <select id="practiceType" name="type" required></select>
-      <label for="practiceDate">Date and time</label>
-      <input id="practiceDate" name="date" type="datetime-local" required>
-      <label for="practiceScore">Overall score (0–100)</label>
-      <input id="practiceScore" name="score" type="number" min="0" max="100" step="0.1" required>
-      <div id="speechFields">
-        <label for="practiceConfidence">Confidence (%) <span class="history-optional">optional</span></label>
-        <input id="practiceConfidence" name="confidencePercent" type="number" min="0" max="100" step="0.1">
-        <label for="practicePace">Speaking pace (words per minute) <span class="history-optional">optional</span></label>
-        <input id="practicePace" name="paceWpm" type="number" min="0" max="100" step="0.1">
-        <label for="practiceDuration">Duration (seconds) <span class="history-optional">optional</span></label>
-        <input id="practiceDuration" name="durationSeconds" type="number" min="0" max="86400" step="1">
-      </div>
-      <div id="interviewFields" hidden>
-        <p class="history-dialog__hint">Enter five assessment scores (0–100):</p>
-        <div id="interviewScoreFields" class="history-dialog__scores"></div>
-        <label class="history-dialog__checkbox"><input type="checkbox" id="practiceAiReviewed" name="aiReviewed"> AI-reviewed assessment</label>
-      </div>
-      <p id="practiceStatus" class="history-status" role="status"></p>
-      <div class="history-dialog__actions">
-        <button class="secondary" type="button" data-close-dialog>Cancel</button>
-        <button id="practiceSubmit" type="submit">Save practice</button>
-      </div>
+      <footer class="practice-dialog__actions">
+        <button class="practice-dialog__cancel" type="button" data-close-dialog>Cancel</button>
+        <button id="practiceSubmit" class="practice-dialog__primary" type="submit">Save</button>
+      </footer>
     </form>
   </dialog>
-  <script src="js/history.js"></script>
-<script src="js/script.js?v=history-columns"></script></body></html>
+  <script type="module" src="js/history.js?v=history-assessment-details"></script>
+<script src="js/script.js?v=inline-feedback-toggle"></script></body></html>

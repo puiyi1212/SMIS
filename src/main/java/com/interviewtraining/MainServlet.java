@@ -1,14 +1,20 @@
 
 package com.interviewtraining;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.DayOfWeek;
@@ -39,26 +45,25 @@ public class MainServlet {
     private final InterviewManager interviewManager;
     private final SpeechAnalysis speechAnalysis;
     private final JdbcTemplate database;
-    private final PracticeRepository practiceRepository;
+    private final ObjectMapper json;
     private final ZoneId reportingZone;
 
     private static final String STUDENT_ID = "studentId";
-    private static final DateTimeFormatter PRACTICE_DATE_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final int MAX_COVER_BYTES = 5 * 1024 * 1024;
 
     public MainServlet(
             StudentManager studentManager,
             InterviewManager interviewManager,
             SpeechAnalysis speechAnalysis,
             JdbcTemplate database,
-            PracticeRepository practiceRepository,
+            ObjectMapper json,
             @Value("${smis.reporting-zone:Asia/Kuala_Lumpur}") String reportingZone) {
 
         this.studentManager = studentManager;
         this.interviewManager = interviewManager;
         this.speechAnalysis = speechAnalysis;
         this.database = database;
-        this.practiceRepository = practiceRepository;
+        this.json = json;
         this.reportingZone = ZoneId.of(reportingZone);
     }
 
@@ -173,24 +178,20 @@ public class MainServlet {
 
     @GetMapping("/profile")
     public ApiResponse getProfile(HttpServletRequest request) {
-
-        String studentId = requireStudentId(request);
-
-        Student student = studentManager.findById(studentId);
-
-        if (student == null) {
+        ProfileView profile = readProfile(requireStudentId(request));
+        if (profile == null) {
             return new ApiResponse(false, "Student not found.", null);
         }
+        return new ApiResponse(true, "Profile loaded.", profile);
+    }
 
-        return new ApiResponse(
-                true,
-                "Profile loaded.",
-                new StudentView(
-                        student.getStudentId(),
-                        student.getName(),
-                        student.getEmail()
-                )
-        );
+    private ProfileView readProfile(String studentId) {
+        return database.query("""
+                SELECT student_id, name, email, profile_bio FROM students WHERE student_id = ?
+                """, rows -> rows.next()
+                ? new ProfileView(rows.getString("student_id"), rows.getString("name"),
+                        rows.getString("email"), rows.getString("profile_bio"))
+                : null, studentId);
     }
 
     // =========================
@@ -228,27 +229,23 @@ public class MainServlet {
             );
         }
 
+        String bio = request.bio == null ? null : request.bio.strip();
+        if (bio != null && bio.length() > 140) {
+            return new ApiResponse(false, "Keep your bio to 140 characters or fewer.", null);
+        }
+
         try {
+            database.update("""
+                    UPDATE students SET name = ?, email = ?, profile_bio = COALESCE(?, profile_bio)
+                    WHERE student_id = ?
+                    """, name, email, bio, studentId);
 
-            database.update(
-                    "UPDATE students SET name = ?, email = ? WHERE student_id = ?",
-                    name,
-                    email,
-                    studentId
-            );
+            ProfileView profile = readProfile(studentId);
+            if (profile == null) {
+                return new ApiResponse(false, "Student not found.", null);
+            }
 
-            Student updatedStudent = studentManager.findById(studentId);
-
-            return new ApiResponse(
-                    true,
-                    "Profile updated successfully.",
-                    new StudentView(
-                            updatedStudent.getStudentId(),
-                            updatedStudent.getName(),
-                            updatedStudent.getEmail()
-                    )
-            );
-
+            return new ApiResponse(true, "Profile updated successfully.", profile);
         } catch (DuplicateKeyException e) {
 
             return new ApiResponse(
@@ -382,6 +379,78 @@ public class MainServlet {
         );
     }
 
+    @GetMapping("/profile/cover")
+    public ResponseEntity<byte[]> getProfileCover(HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        ProfilePicture cover = database.query("""
+                SELECT cover_image, image_type FROM student_profile_covers WHERE student_id = ?
+                """, rows -> rows.next()
+                ? new ProfilePicture(rows.getBytes("cover_image"), rows.getString("image_type"))
+                : null, studentId);
+
+        if (cover == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
+        }
+        if (cover.image == null) {
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+        }
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(cover.type))
+                .body(cover.image);
+    }
+
+    @PostMapping(value = "/profile/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse uploadProfileCover(@RequestParam("cover") MultipartFile cover, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        if (cover.isEmpty() || cover.getSize() > MAX_COVER_BYTES) {
+            return new ApiResponse(false, "Choose an image up to 5 MB.", null);
+        }
+
+        try {
+            byte[] image = cover.getBytes();
+            String type = cover.getContentType();
+            if (!isSupportedCover(image, type)) {
+                return new ApiResponse(false, "Choose a JPEG, PNG, or WebP image.", null);
+            }
+
+            database.update("""
+                    INSERT INTO student_profile_covers (student_id, cover_image, image_type)
+                    VALUES (?, ?, ?) AS uploaded
+                    ON DUPLICATE KEY UPDATE cover_image = uploaded.cover_image, image_type = uploaded.image_type
+                    """, studentId, image, type);
+            return new ApiResponse(true, "Cover updated.", null);
+        } catch (IOException error) {
+            return new ApiResponse(false, "Could not read the cover image.", null);
+        }
+    }
+
+    private static boolean isSupportedCover(byte[] image, String type) {
+        if (type == null || image.length < 12) {
+            return false;
+        }
+        ByteBuffer signature = ByteBuffer.wrap(image);
+        return switch (type) {
+            case "image/jpeg" -> (signature.getInt(0) >>> 8) == 0xffd8ff;
+            case "image/png" -> signature.getLong(0) == 0x89504e470d0a1a0aL;
+            case "image/webp" -> signature.getInt(0) == 0x52494646 && signature.getInt(8) == 0x57454250;
+            default -> false;
+        };
+    }
+
+    @DeleteMapping("/profile/cover")
+    public ApiResponse removeProfileCover(HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        database.update("""
+                INSERT INTO student_profile_covers (student_id, cover_image, image_type)
+                VALUES (?, NULL, NULL)
+                ON DUPLICATE KEY UPDATE cover_image = NULL, image_type = NULL
+                """, studentId);
+        return new ApiResponse(true, "Cover removed.", null);
+    }
+
     // =========================
     // DELETE USER ACCOUNT
     // =========================
@@ -458,7 +527,8 @@ public class MainServlet {
             return new ApiResponse(false, validationError, null);
         }
 
-        String recordingHash = recordingHash(audio.getBytes());
+        byte[] recording = audio.getBytes();
+        String recordingHash = recordingHash(recording);
 
         ApiResponse saved = savedSpeechPractice(
                 studentId,
@@ -489,8 +559,8 @@ public class MainServlet {
 
             database.update("""
                     INSERT INTO speech_practices (student_id, `type`, audio_format, duration_seconds,
-                        confidence_percent, pace_wpm, overall_score, recording_hash, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        confidence_percent, pace_wpm, overall_score, recording_hash, created_at, recording, ai_feedback)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     studentId,
                     type,
@@ -500,7 +570,9 @@ public class MainServlet {
                     review.path("paceWpm").numberValue(),
                     review.path("score").asInt(),
                     recordingHash,
-                    LocalDateTime.now(reportingZone)
+                    LocalDateTime.now(reportingZone),
+                    recording,
+                    review.path("feedback").textValue()
             );
 
         } catch (DuplicateKeyException duplicate) {
@@ -529,7 +601,7 @@ public class MainServlet {
             SpeechDelivery delivery) {
 
         Map<String, Object> metrics = database.query("""
-                SELECT overall_score, confidence_percent, pace_wpm FROM speech_practices
+                SELECT overall_score, confidence_percent, pace_wpm, ai_feedback FROM speech_practices
                 WHERE student_id = ? AND `type` = ? AND recording_hash = ?
                 """,
                 rows -> {
@@ -543,6 +615,7 @@ public class MainServlet {
                     saved.put("score", rows.getBigDecimal("overall_score"));
                     saved.put("confidencePercent", rows.getBigDecimal("confidence_percent"));
                     saved.put("paceWpm", rows.getBigDecimal("pace_wpm"));
+                    saved.put("feedback", rows.getString("ai_feedback"));
 
                     return saved;
                 },
@@ -611,6 +684,53 @@ public class MainServlet {
         );
     }
 
+    @GetMapping("/speech/feedback")
+    public ResponseEntity<ApiResponse> speechFeedback(@RequestParam int practiceId, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        SpeechFeedback feedback = database.query("""
+                SELECT ai_feedback FROM speech_practices WHERE practice_id = ? AND student_id = ?
+                """, row -> row.next() ? new SpeechFeedback(row.getString("ai_feedback")) : null,
+                practiceId, studentId);
+        if (feedback == null) return ResponseEntity.notFound().build();
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(new ApiResponse(true, "Speech feedback loaded.", feedback));
+    }
+
+    public record SpeechFeedback(String feedback) {}
+
+    @GetMapping("/speech/recording")
+    public ResponseEntity<Resource> speechRecording(@RequestParam int practiceId, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        return database.query("""
+                SELECT audio_format, recording FROM speech_practices
+                WHERE practice_id = ? AND student_id = ? AND recording IS NOT NULL
+                """, row -> {
+            if (!row.next()) return ResponseEntity.notFound().build();
+
+            String format = row.getString("audio_format");
+            String contentType = switch (format == null ? "" : format) {
+                case "wav" -> "audio/wav";
+                case "mp3", "mpeg", "mpga" -> "audio/mpeg";
+                case "mp4", "m4a" -> "audio/mp4";
+                case "ogg" -> "audio/ogg";
+                case "flac" -> "audio/flac";
+                case "webm" -> "audio/webm";
+                default -> null;
+            };
+            if (contentType == null) return ResponseEntity.notFound().build();
+
+            byte[] recording = row.getBytes("recording");
+            if (recording.length == 0) return ResponseEntity.notFound().build();
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore().cachePrivate())
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(new ByteArrayResource(recording));
+        }, practiceId, studentId);
+    }
+
     // =========================
     // SPEECH TRANSCRIPT
     // =========================
@@ -657,31 +777,6 @@ public class MainServlet {
         requireStudentId(request);
 
         return interviewManager.getCategories();
-    }
-
-    // =========================
-    // QUESTION BANK
-    // =========================
-
-    @PostMapping("/question-bank")
-    public ApiResponse questionBank(
-            @RequestParam String category,
-            @RequestParam String difficulty,
-            HttpServletRequest request) {
-
-        requireStudentId(request);
-
-        if (!interviewManager.isValidCategory(category)
-                || !isValidDifficulty(difficulty)) {
-
-            return new ApiResponse(
-                    false,
-                    "Choose a valid category and difficulty.",
-                    null
-            );
-        }
-
-        return speechAnalysis.generateQuestions(category, difficulty);
     }
 
     // =========================
@@ -813,146 +908,52 @@ public class MainServlet {
         LocalDate from = weekStart.minusWeeks(1);
         LocalDate until = today.plusDays(1);
 
-        PracticeRecord[] records = practiceRepository.all(studentId);
+        List<DailyPractice> activity = database.query("""
+                SELECT practice_date,
+                    COUNT(CASE WHEN kind = 'speech' THEN 1 END) AS speech_count,
+                    COUNT(CASE WHEN kind = 'interview' THEN 1 END) AS interview_count,
+                    ROUND(AVG(CASE WHEN kind = 'speech' AND score BETWEEN 0 AND 100
+                        THEN score END), 1) AS speech_score,
+                    ROUND(AVG(CASE WHEN kind = 'interview' AND score BETWEEN 0 AND 100
+                        THEN score END), 1) AS interview_score
+                FROM (
+                    SELECT DATE(created_at) AS practice_date, 'speech' AS kind, overall_score AS score
+                    FROM speech_practices
+                    WHERE student_id = ? AND created_at >= ? AND created_at < ?
+                    UNION ALL
+                    SELECT DATE(completed_at), 'interview', total_score
+                    FROM interview_sessions
+                    WHERE student_id = ? AND completed_at >= ? AND completed_at < ?
+                ) AS practice_activity
+                WHERE practice_date IS NOT NULL
+                GROUP BY practice_date
+                ORDER BY practice_date
+                """,
+                (row, index) -> new DailyPractice(
+                        row.getString("practice_date"),
+                        row.getInt("speech_count"),
+                        row.getInt("interview_count"),
+                        row.getObject("speech_score", Double.class),
+                        row.getObject("interview_score", Double.class)
+                ),
+                studentId, from.toString(), until.toString(),
+                studentId, from.toString(), until.toString()
+        );
 
-        DailyPractice[] activity = new DailyPractice[records.length];
-
-        int activityCount = 0;
-
-        for (PracticeRecord record : records) {
-
-            LocalDate practiceDate;
-
-            try {
-
-                practiceDate = LocalDateTime.parse(
-                        record.getDate(),
-                        PRACTICE_DATE_FORMAT
-                ).toLocalDate();
-
-            } catch (DateTimeParseException invalidDate) {
-                continue;
-            }
-
-            if (practiceDate.isBefore(from)
-                    || !practiceDate.isBefore(until)) {
-                continue;
-            }
-
-            String date = practiceDate.toString();
-
-            int dayIndex = 0;
-
-            while (dayIndex < activityCount
-                    && !activity[dayIndex].date.equals(date)) {
-                dayIndex++;
-            }
-
-            if (dayIndex == activityCount) {
-                activity[activityCount] = new DailyPractice(date);
-                activityCount++;
-            }
-
-            DailyPractice day = activity[dayIndex];
-
-            Double score = record.getScore();
-
-            boolean validScore = score != null
-                    && Double.isFinite(score)
-                    && score >= 0
-                    && score <= 100;
-
-            if ("speech".equals(record.getKind())) {
-
-                day.speechCount++;
-
-                if (validScore) {
-                    day.speechScoreTotal += score;
-                    day.speechScoreCount++;
-                }
-
-            } else if ("interview".equals(record.getKind())) {
-
-                day.interviewCount++;
-
-                if (validScore) {
-                    day.interviewScoreTotal += score;
-                    day.interviewScoreCount++;
-                }
-            }
-        }
-
-        for (int i = 1; i < activityCount; i++) {
-
-            DailyPractice current = activity[i];
-
-            int j = i - 1;
-
-            while (j >= 0
-                    && activity[j].date.compareTo(current.date) > 0) {
-
-                activity[j + 1] = activity[j];
-                j--;
-            }
-
-            activity[j + 1] = current;
-        }
-
-        PracticeCountDay[] practiceCounts =
-                new PracticeCountDay[activityCount];
-
-        PerformanceDay[] scoredDays =
-                new PerformanceDay[activityCount];
-
-        int scoredDayCount = 0;
-
-        for (int i = 0; i < activityCount; i++) {
-
-            DailyPractice day = activity[i];
-
-            practiceCounts[i] = new PracticeCountDay(
-                    day.date,
-                    day.speechCount,
-                    day.interviewCount
-            );
-
-            Double speechScore = day.speechScoreCount == 0
-                    ? null
-                    : Math.round(
-                            day.speechScoreTotal / day.speechScoreCount * 10.0
-                    ) / 10.0;
-
-            Double interviewScore = day.interviewScoreCount == 0
-                    ? null
-                    : Math.round(
-                            day.interviewScoreTotal / day.interviewScoreCount * 10.0
-                    ) / 10.0;
-
-            if (speechScore != null || interviewScore != null) {
-
-                scoredDays[scoredDayCount] = new PerformanceDay(
-                        day.date,
-                        speechScore,
-                        interviewScore
-                );
-
-                scoredDayCount++;
-            }
-        }
-
-        PerformanceDay[] compactScoredDays =
-                new PerformanceDay[scoredDayCount];
-
-        for (int i = 0; i < scoredDayCount; i++) {
-            compactScoredDays[i] = scoredDays[i];
-        }
+        PracticeCountDay[] practiceCounts = activity.stream()
+                .map(day -> new PracticeCountDay(day.date(), day.speechCount(), day.interviewCount()))
+                .toArray(PracticeCountDay[]::new);
+        PerformanceDay[] scoredDays = activity.stream()
+                .filter(day -> day.speechScore() != null || day.interviewScore() != null)
+                .map(day -> new PerformanceDay(day.date(), day.speechScore(), day.interviewScore()))
+                .toArray(PerformanceDay[]::new);
 
         return new ApiResponse(
                 true,
                 "Performance loaded.",
                 new PerformanceView(
                         weekStart.toString(),
-                        compactScoredDays,
+                        scoredDays,
                         today.toString(),
                         practiceCounts
                 )
@@ -975,23 +976,12 @@ public class MainServlet {
             int speechCount,
             int interviewCount) {}
 
-    private static final class DailyPractice {
-
-        private final String date;
-
-        private int speechCount;
-        private int interviewCount;
-
-        private double speechScoreTotal;
-        private int speechScoreCount;
-
-        private double interviewScoreTotal;
-        private int interviewScoreCount;
-
-        private DailyPractice(String date) {
-            this.date = date;
-        }
-    }
+    private record DailyPractice(
+            String date,
+            int speechCount,
+            int interviewCount,
+            Double speechScore,
+            Double interviewScore) {}
 
     private record SpeechPracticeStats(
             int count,
@@ -1159,14 +1149,19 @@ public class MainServlet {
 
         String query = """
                 SELECT id, kind, practice_type, activity_date, status,
-                    CASE WHEN raw_score BETWEEN 0 AND 100 THEN raw_score END AS score
+                    CASE WHEN raw_score BETWEEN 0 AND 100 THEN raw_score END AS score,
+                    confidence_percent, pace_wpm, duration_seconds, audio_format, has_recording, difficulty, review_scores
                 FROM (
                     SELECT practice_id AS id, 'speech' AS kind, `type` AS practice_type,
                         CAST(created_at AS CHAR(19) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS activity_date,
-                        'Completed' AS status, overall_score AS raw_score
+                        'Completed' AS status, overall_score AS raw_score,
+                        confidence_percent, pace_wpm, duration_seconds, audio_format,
+                        recording IS NOT NULL AND audio_format IS NOT NULL AS has_recording,
+                        NULL AS difficulty, NULL AS review_scores
                     FROM speech_practices WHERE student_id = ?
                     UNION ALL
-                    SELECT session_id, 'interview', category, completed_at, status, total_score
+                    SELECT session_id, 'interview', category, completed_at, status, total_score,
+                        NULL, NULL, NULL, NULL, FALSE, difficulty, scores
                     FROM interview_sessions WHERE student_id = ?
                 ) AS practice_activity
                 """;
@@ -1183,20 +1178,80 @@ public class MainServlet {
 
         List<PracticeActivity> entries = database.query(
                 query,
-                (row, index) -> new PracticeActivity(
-                        row.getInt("id"),
-                        row.getString("kind"),
-                        row.getString("practice_type"),
-                        row.getString("activity_date"),
-                        row.getString("status"),
-                        row.getObject("score", Double.class)
-                ),
+                (row, index) -> {
+                    JsonNode review = readActivityReview(row.getString("review_scores"));
+                    return new PracticeActivity(
+                            row.getInt("id"),
+                            row.getString("kind"),
+                            row.getString("practice_type"),
+                            row.getString("activity_date"),
+                            row.getString("status"),
+                            row.getObject("score", Double.class),
+                            row.getObject("confidence_percent", Double.class),
+                            row.getObject("pace_wpm", Double.class),
+                            row.getObject("duration_seconds", Double.class),
+                            row.getString("audio_format"),
+                            row.getBoolean("has_recording"),
+                            row.getString("difficulty"),
+                            review == null ? null : review.isArray() ? review : review.path("scores"),
+                            review != null && review.isObject()
+                    );
+                },
                 studentId,
                 studentId
         );
 
         return new ApiResponse(true, "Activity loaded.", entries);
     }
+
+    private JsonNode readActivityReview(String storedReview) {
+        if (storedReview == null) return null;
+        try {
+            return json.readTree(storedReview);
+        } catch (JsonProcessingException invalidReview) {
+            return null;
+        }
+    }
+
+    @PutMapping("/activity/{kind}/{id}")
+    public ApiResponse updateActivity(
+            @PathVariable String kind,
+            @PathVariable int id,
+            @RequestBody ActivityUpdate update,
+            HttpServletRequest request) {
+
+        String studentId = requireStudentId(request);
+        LocalDateTime date;
+        try {
+            date = LocalDateTime.parse(update.date() == null ? "" : update.date());
+        } catch (DateTimeParseException error) {
+            return new ApiResponse(false, "Enter a valid practice date and time.", null);
+        }
+        if (date.getYear() < 1000 || date.getYear() > 9999) {
+            return new ApiResponse(false, "Enter a valid practice date and time.", null);
+        }
+
+        int changed = switch (kind) {
+            case "speech" -> database.update(
+                    "UPDATE speech_practices SET created_at = ? "
+                            + "WHERE practice_id = ? AND student_id = ?",
+                    date, id, studentId
+            );
+            case "interview" -> database.update(
+                    "UPDATE interview_sessions SET completed_at = ? "
+                            + "WHERE session_id = ? AND student_id = ?",
+                    date.format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")),
+                    id, studentId
+            );
+            default -> 0;
+        };
+
+        return changed > 0
+                ? new ApiResponse(true, "Practice updated.", null)
+                : new ApiResponse(false, "Practice not found.", null);
+    }
+
+    public record ActivityUpdate(String date) {}
 
     // =========================
     // DELETE ACTIVITY
@@ -1238,7 +1293,15 @@ public class MainServlet {
             String type,
             String date,
             String status,
-            Double score) {}
+            Double score,
+            Double confidencePercent,
+            Double paceWpm,
+            Double durationSeconds,
+            String audioFormat,
+            boolean hasRecording,
+            String difficulty,
+            JsonNode assessmentScores,
+            boolean aiReviewed) {}
 
     // =========================
     // INTERVIEW RESULT
@@ -1284,7 +1347,10 @@ public class MainServlet {
     public static class UpdateProfileRequest {
         public String name;
         public String email;
+        public String bio;
     }
+
+    private record ProfileView(String studentId, String name, String email, String bio) {}
 
     public static class SubmitRequest {
         public String category, difficulty;

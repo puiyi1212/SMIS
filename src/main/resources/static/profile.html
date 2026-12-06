@@ -1,173 +1,217 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Player Profile | SMIS</title>
-
-    <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap">
-
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/profile.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Profile | SMIS</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
+  <link rel="stylesheet" href="css/style.css?v=mobile-nav">
+  <link rel="stylesheet" href="css/profile.css?v=initial-avatar">
+  <script src="js/script.js?v=shared-avatar" defer></script>
+  <script src="js/profile-ui.js?v=shared-avatar" defer></script>
+  <script src="js/profile-cover.js?v=cover-actions" defer></script>
 </head>
-
-<body class="workspace-page profile-game-page">
-
-<main class="main-content profile-game">
-
-    <!-- TOP NAVIGATION -->
-    <header class="topbar">
-        <h1 class="workspace-title">PLAYER PROFILE</h1>
-        <a class="avatar" href="profile.html" aria-label="My profile">C</a>
-    </header>
-
-    <!-- GAME WORLD BANNER -->
-    <section class="player-banner">
-
-        <div class="banner-decoration banner-cloud">☁</div>
-        <div class="banner-decoration banner-star">★</div>
-
-        <div class="banner-copy">
-            <span class="game-label">YOUR ADVENTURE STARTS HERE</span>
-            <h2>Welcome, Player!</h2>
-            <p>Your SMIS journey, your progress, your profile.</p>
+<body class="workspace-page profile-page">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="dashboard.html">
+        <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
+        <b>SMIS</b>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="dashboard.html"><span class="sidebar-icon sidebar-icon--home" aria-hidden="true"></span>Dashboard</a>
+        <a href="speech.html"><span class="sidebar-icon sidebar-icon--microphone" aria-hidden="true"></span>Speech Studio</a>
+        <a href="interview.html"><span class="sidebar-icon sidebar-icon--gamepad" aria-hidden="true"></span>Interview Game</a>
+        <a href="history.html"><span class="sidebar-icon sidebar-icon--history" aria-hidden="true"></span>My History</a>
+      </nav>
+      <button class="logout" type="button" onclick="logout()"><span class="sidebar-icon sidebar-icon--logout" aria-hidden="true"></span>Log out</button>
+    </aside>
+    <main class="main-content">
+      <h1 class="profile-page__title">My Profile</h1>
+      <div class="profile-cover" id="profileCover">
+        <img id="profileCoverImage" src="images/profile-game-backdrop.webp" width="1942" height="809" alt="">
+        <div class="profile-cover__tools">
+          <button type="button" class="profile-cover__trigger" id="editCover" popovertarget="coverMenu" disabled>
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <circle cx="8" cy="9" r="1.5"/>
+              <path d="m21 16-5-5-4 4-2-2-7 6"/>
+            </svg>
+            Edit cover
+          </button>
+          <div class="practice-actions__menu profile-cover__menu" id="coverMenu" popover>
+            <button type="button" id="uploadCover">Upload cover</button>
+            <button type="button" id="removeCover" hidden>Remove cover</button>
+          </div>
+          <input type="file" id="coverInput" accept="image/jpeg,image/png,image/webp" hidden>
+          <p id="coverStatus" class="profile-status profile-cover__status" role="status"></p>
         </div>
+      </div>
 
-        <img
-            class="banner-mascot"
-            src="images/dashboard-welcome-reference-cat.png"
-            alt="SMIS mascot"
-        >
-
-        <div class="banner-ground"></div>
-    </section>
-
-    <!-- PLAYER IDENTITY CARD -->
-    <section class="player-card">
-
-       <div class="player-avatar-area">
-
-    <div class="player-avatar" id="profilePicture">
-        <span id="avatarInitial">C</span>
-    </div>
-
-    <button type="button" class="avatar-edit" id="avatarMenuButton">
-        ✎
-    </button>
-
-    <div class="avatar-menu" id="avatarMenu" hidden>
-
-        <label for="pictureInput">
-            <span>📷</span> Change Picture
-        </label>
-
-      
-
-    </div>
-
-    <input type="file" id="pictureInput" accept="image/*" hidden>
-
-</div>
-
-        <div class="player-identity">
-            <span class="player-tag">SMIS PLAYER</span>
-            <h2 id="displayName">Your Name</h2>
-            <p id="displayStudentId">Student ID: —</p>
-            <span class="player-status">
-                <span class="status-dot"></span>
-                ACTIVE PLAYER
-            </span>
-        </div>
-
-        <div class="player-actions">
-            <button type="button" id="editButton">✎ Edit Profile</button>
-            <a href="dashboard.html" class="dashboard-button">
-                ← Dashboard
-            </a>
-        </div>
-
-    </section>
-
-    <!-- PROFILE CONTENT -->
-    <section class="player-content">
-
-        <!-- PERSONAL INFORMATION -->
-        <article class="game-panel">
-            <div class="panel-heading">
-                <div>
-                    <span class="panel-kicker">PLAYER DETAILS</span>
-                    <h3>👤 About Me</h3>
-                </div>
-                <span class="panel-decoration">★</span>
+      <div class="profile-layout">
+        <section class="profile-card profile-player" aria-labelledby="profileName">
+          <div class="profile-photo__avatar">
+            <span class="profile-photo__initial" id="profilePhotoInitial" aria-hidden="true" hidden></span>
+            <img id="profilePicture" alt="" width="152" height="152" hidden>
+            <button class="profile-icon-button profile-photo__edit" id="editPicture" type="button"
+                    aria-label="Edit profile photo" title="Edit profile photo" popovertarget="pictureMenu" disabled>
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+                <path d="M8 6l2-2h4l2 2h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/>
+                <circle cx="12" cy="13" r="3.5"/>
+              </svg>
+            </button>
+            <div class="practice-actions__menu profile-photo__menu" id="pictureMenu" popover>
+              <button type="button" id="changePicture">Upload picture</button>
+              <button type="button" id="removePicture" hidden>Remove picture</button>
             </div>
-
-            <form id="profileForm">
-
-                <div class="game-fields">
-
-                    <div class="game-field">
-                        <label for="studentId">Student ID</label>
-                        <input type="text" id="studentId"
-                               placeholder="Your student ID" disabled>
-                    </div>
-
-                    <div class="game-field">
-                        <label for="studentName">Player Name</label>
-                        <input type="text" id="studentName"
-                               placeholder="Your name" disabled>
-                    </div>
-
-                    <div class="game-field full-width">
-                        <label for="studentEmail">Email Address</label>
-                        <input type="email" id="studentEmail"
-                               placeholder="Your email address" disabled>
-                    </div>
-
-                </div>
-
-                <div class="form-actions" id="saveActions" hidden>
-                    <button type="submit">Save Changes</button>
-                    <button type="button" class="cancel-button" id="cancelButton">
-                        Cancel
-                    </button>
-                </div>
-
-                <p id="profileMessage" role="status"></p>
-
-            </form>
-        </article>
-
-       
-
-    </section>
-
-    <!-- ACCOUNT SETTINGS -->
-    <section class="game-panel account-panel">
-        <div class="panel-heading">
+          </div>
+          <h2 id="profileName">Player profile</h2>
+          <p class="profile-player__bio" id="profileBio" hidden></p>
+          <dl class="profile-player__summary">
             <div>
-                <span class="panel-kicker">PLAYER OPTIONS</span>
-                <h3>⚙ Account Settings</h3>
+              <dt>Speeches</dt>
+              <dd id="profileSpeechCount">—</dd>
             </div>
+            <div>
+              <dt>Interviews</dt>
+              <dd id="profileInterviewCount">—</dd>
+            </div>
+          </dl>
+          <input type="file" id="pictureInput" accept="image/*" hidden>
+          <p class="profile-status" id="pictureMessage" role="status"></p>
+        </section>
+
+        <div class="profile-information">
+          <section class="profile-card profile-stats" aria-labelledby="profileStatsTitle">
+            <header class="profile-stats__heading">
+              <span class="profile-stats__trophy" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false">
+                  <path d="M8 4h8v6a4 4 0 0 1-8 0V4ZM8 6H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 1h8"/>
+                </svg>
+              </span>
+              <h2 id="profileStatsTitle">Practice goals</h2>
+            </header>
+
+            <div class="profile-goals">
+              <div class="profile-goal">
+                <div class="profile-goal__heading">
+                  <label for="profileSpeechGoal">Speech</label>
+                  <strong id="profileSpeechGoalCount">—</strong>
+                </div>
+                <progress id="profileSpeechGoal" max="5" aria-describedby="profileSpeechGoalCount"></progress>
+              </div>
+              <div class="profile-goal">
+                <div class="profile-goal__heading">
+                  <label for="profileInterviewGoal">Interview</label>
+                  <strong id="profileInterviewGoalCount">—</strong>
+                </div>
+                <progress id="profileInterviewGoal" max="5" aria-describedby="profileInterviewGoalCount"></progress>
+              </div>
+              <img class="profile-stats__runner" src="images/profile-running-mascot.webp"
+                   width="320" height="304" alt="">
+            </div>
+            <p class="profile-status" id="profileStatsMessage" role="status"></p>
+          </section>
+
+          <section class="profile-card" aria-labelledby="profileDetailsTitle">
+            <header class="profile-details__heading">
+              <h2 id="profileDetailsTitle">Profile details</h2>
+              <button type="button" class="profile-icon-button" id="editButton"
+                      aria-label="Edit profile" title="Edit profile"
+                      aria-controls="profileForm" aria-expanded="false" disabled>
+                <span class="profile-icon-button__pencil" aria-hidden="true">&#9998;&#65038;</span>
+              </button>
+            </header>
+            <dl class="profile-details profile-summary" id="profileSummary">
+              <div>
+                <dt>Full name</dt>
+                <dd id="profileFullName">—</dd>
+              </div>
+              <div>
+                <dt>Student ID</dt>
+                <dd id="profileStudentId">—</dd>
+              </div>
+              <div class="profile-field--full">
+                <dt>Email address</dt>
+                <dd id="profileEmail">—</dd>
+              </div>
+            </dl>
+            <form class="profile-details" id="profileForm" hidden>
+              <div class="profile-fields">
+                <div class="profile-field">
+                  <label for="studentName">Full name</label>
+                  <input type="text" id="studentName" autocomplete="name" maxlength="200" required>
+                </div>
+                <div class="profile-field">
+                  <label for="studentId">Student ID</label>
+                  <input type="text" id="studentId" readonly>
+                </div>
+                <div class="profile-field profile-field--full">
+                  <label for="studentEmail">Email address</label>
+                  <input type="email" id="studentEmail" autocomplete="email" maxlength="254" required>
+                </div>
+                <div class="profile-field profile-field--full">
+                  <label for="studentBio">Bio (optional)</label>
+                  <textarea id="studentBio" maxlength="140" rows="2" placeholder="A little about you"></textarea>
+                </div>
+              </div>
+
+              <div class="profile-form__actions">
+                <button type="button" class="secondary" id="cancelButton">Cancel</button>
+                <button type="submit" class="profile-primary" id="saveButton">Save</button>
+              </div>
+            </form>
+            <p class="profile-status" id="profileMessage" role="status">Loading profile…</p>
+          </section>
+
+          <section class="profile-card profile-settings" aria-labelledby="accountSettingsTitle">
+            <h2 id="accountSettingsTitle">Account settings</h2>
+            <div class="profile-account">
+              <p>Permanently delete your account and practice history.</p>
+              <button type="button" class="profile-icon-button profile-account__delete" id="deleteAccount"
+                      aria-label="Delete account" title="Delete account" aria-haspopup="dialog"
+                      aria-controls="deleteAccountDialog" disabled>
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+                  <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/>
+                </svg>
+              </button>
+            </div>
+          </section>
         </div>
+      </div>
+    </main>
+  </div>
 
-        <div class="account-options">
-            <button type="button" id="removePicture">
-                Remove Profile Picture
-            </button>
-
-            <button type="button" id="deleteAccount" class="delete-account">
-                Delete Account
-            </button>
-        </div>
-    </section>
-
-</main>
-
-<script src="js/profile.js"></script>
-<script src="js/profile-ui.js"></script>
-
+  <dialog class="practice-dialog practice-delete-dialog" id="deleteAccountDialog"
+          aria-labelledby="deleteAccountTitle" aria-describedby="deleteAccountDescription">
+    <form class="practice-dialog__form" id="deleteAccountForm">
+      <header class="practice-dialog__header">
+        <h2 id="deleteAccountTitle">Delete your account?</h2>
+      </header>
+      <div class="practice-dialog__body practice-delete-dialog__details">
+        <p id="deleteAccountDescription">Your profile and practice history will be permanently deleted.</p>
+        <p class="profile-status" id="deleteAccountMessage" role="status"></p>
+      </div>
+      <footer class="practice-dialog__actions">
+        <button type="button" class="practice-dialog__cancel" id="cancelAccountDeletion" autofocus>Cancel</button>
+        <button type="submit" class="practice-dialog__primary" id="confirmAccountDeletion">Delete account</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog class="practice-dialog practice-delete-dialog" id="removeCoverDialog"
+          aria-labelledby="removeCoverTitle" aria-describedby="removeCoverDescription">
+    <form method="dialog" class="practice-dialog__form">
+      <header class="practice-dialog__header">
+        <h2 id="removeCoverTitle">Remove cover?</h2>
+      </header>
+      <div class="practice-dialog__body">
+        <p id="removeCoverDescription">Your profile will use a plain background. You can upload a new cover later.</p>
+      </div>
+      <footer class="practice-dialog__actions">
+        <button type="submit" class="practice-dialog__cancel" value="cancel" autofocus>Cancel</button>
+        <button type="submit" class="practice-dialog__primary" value="remove">Remove cover</button>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>

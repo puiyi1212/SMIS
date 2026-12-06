@@ -65,13 +65,45 @@ async function logout() {
         alert("Could not log out. Please try again.");
     }
 }
+function profileInitial(name) {
+    return Array.from(name.trim())[0]?.toUpperCase() ?? "";
+}
+
+async function fetchProfilePicture() {
+    const response = await fetch(API + "/profile/picture", {cache: "no-store"});
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Could not load the profile picture.");
+    return response.blob();
+}
+
+async function loadDashboardAvatar(name) {
+    const initial = document.getElementById("dashboardAvatarInitial");
+    const picture = document.getElementById("dashboardAvatarPicture");
+    initial.textContent = profileInitial(name);
+
+    let pictureUrl;
+    try {
+        const blob = await fetchProfilePicture();
+        if (!blob) return;
+        pictureUrl = URL.createObjectURL(blob);
+        picture.src = pictureUrl;
+        await picture.decode();
+        picture.hidden = false;
+        initial.hidden = true;
+    } catch {
+        picture.removeAttribute("src");
+    } finally {
+        if (pictureUrl) URL.revokeObjectURL(pictureUrl);
+    }
+}
+
 async function loadDashboard() {
     if (!document.getElementById("welcomeName")) return;
     try {
         const result = await apiRequest("/dashboard");
         if (!result.success) return;
         document.getElementById("welcomeName").textContent = "Welcome back, " + result.data.name + "!";
-        document.getElementById("avatar").textContent = result.data.name.charAt(0).toUpperCase();
+        loadDashboardAvatar(result.data.name);
         document.getElementById("totalInterviews").textContent = result.data.totalInterviews;
         const interviewAverage = result.data.averageScore;
         document.getElementById("averageScore").textContent = Number.isFinite(interviewAverage)
@@ -99,123 +131,38 @@ function showStatChange(element, change) {
     element.title = "Last 7 days compared with the previous 7 days";
     element.setAttribute("aria-label", formatted + " compared with the previous 7 days");
 }
-let questionLoadVersion = 0;
-let interviewQuestions = [];
-let currentQuestionIndex = 0;
-let selectedCategory = "";
-let selectedDifficulty = "medium";
-let interviewCategories = [];
-
 async function loadCategories() {
     const grid = document.getElementById("categoryGrid");
     if (!grid) return;
     const status = document.getElementById("categoryStatus");
     try {
-        interviewCategories = await apiRequest("/categories");
+        const categories = await apiRequest("/categories");
         status.textContent = "";
-        grid.innerHTML = interviewCategories.map(category => `
-            <button type="button" class="category-card" role="radio" aria-checked="false"
-                data-category="${escapeHtml(category.name)}">
+        grid.innerHTML = categories.map(category => `
+            <button type="button" class="category-card" role="radio" aria-checked="false">
                 <strong>${escapeHtml(category.name)}</strong>
                 <small>${escapeHtml(category.description)}</small>
             </button>`).join("");
-        grid.addEventListener("click", event => {
-            const card = event.target.closest(".category-card");
-            if (!card) return;
-            selectCategory(card.dataset.category);
-        });
-        updateStartButton();
     } catch (error) {
         status.textContent = "Could not load categories. Refresh to try again.";
     }
 }
 
-function selectCategory(name) {
-    selectedCategory = name;
-    document.querySelectorAll(".category-select .category-card").forEach(card =>
-        card.setAttribute("aria-checked", String(card.dataset.category === name)));
-    resetQuestionArea();
-    updateStartButton();
-}
+function initInterviewOptions() {
+    const options = document.getElementById("interviewOptions");
+    if (!options) return;
 
-function updateStartButton() {
-    const start = document.getElementById("startInterview");
-    if (!start) return;
-    start.disabled = !selectedCategory;
-}
+    options.addEventListener("click", event => {
+        const selected = event.target.closest('[role="radio"]');
+        if (!selected) return;
 
-function initDifficultyPicker() {
-    const grid = document.getElementById("difficultyGrid");
-    if (!grid) return;
-    grid.addEventListener("click", event => {
-        const card = event.target.closest(".difficulty-card");
-        if (!card) return;
-        selectedDifficulty = card.dataset.difficulty;
-        grid.querySelectorAll(".difficulty-card").forEach(other =>
-            other.setAttribute("aria-checked", String(other === card)));
-        resetQuestionArea();
+        const group = selected.closest('[role="radiogroup"]');
+        group.querySelectorAll('[role="radio"]').forEach(card => {
+            card.setAttribute("aria-checked", String(card === selected));
+        });
     });
 }
 
-function resetQuestionArea() {
-    document.getElementById("questionArea").classList.add("hidden");
-    interviewQuestions = [];
-    currentQuestionIndex = 0;
-}
-
-async function generateInterviewQuestions() {
-    if (!selectedCategory) return;
-    const version = ++questionLoadVersion;
-    const panel = document.getElementById("questionArea");
-    const status = document.getElementById("questionLoadStatus");
-    const startButton = document.getElementById("startInterview");
-    resetQuestionArea();
-    status.textContent = "Generating your questions with AI…";
-    startButton.disabled = true;
-    startButton.textContent = "Generating…";
-    try {
-        const result = await apiRequest("/question-bank?category=" + encodeURIComponent(selectedCategory)
-            + "&difficulty=" + encodeURIComponent(selectedDifficulty), {method: "POST"});
-        if (version !== questionLoadVersion) return;
-        if (!result.success) {
-            status.textContent = result.message || "Could not generate questions. Try again.";
-            return;
-        }
-        const questions = result.data;
-        if (!Array.isArray(questions) || !questions.length) {
-            status.textContent = "The AI did not return any questions. Try again.";
-            return;
-        }
-        status.textContent = `${questions.length} AI-generated ${selectedDifficulty} questions for ${selectedCategory}.`;
-        interviewQuestions = questions;
-        showQuestion();
-        panel.classList.remove("hidden");
-    } catch (error) {
-        if (version === questionLoadVersion) {
-            status.textContent = "Could not reach the AI service. Check the server and try again.";
-        }
-    } finally {
-        if (version === questionLoadVersion) {
-            startButton.disabled = !selectedCategory;
-            startButton.innerHTML = 'Generate questions <span aria-hidden="true">→</span>';
-        }
-    }
-}
-function advanceQuestion() {
-    if (currentQuestionIndex + 1 >= interviewQuestions.length) return;
-    currentQuestionIndex++;
-    showQuestion();
-}
-function showQuestion() {
-    const total = interviewQuestions.length;
-    const position = currentQuestionIndex + 1;
-    document.getElementById("questionText").textContent = interviewQuestions[currentQuestionIndex];
-    document.getElementById("nextQuestion").disabled = position === total;
-    const progress = document.getElementById("questionProgress");
-    progress.setAttribute("aria-valuemax", total);
-    progress.setAttribute("aria-valuenow", position);
-    document.getElementById("progressBar").style.width = (position / total * 100) + "%";
-}
 async function renderResults() {
     const container=document.getElementById("resultContent");
     if (!container) return;
@@ -270,6 +217,237 @@ function formatActivityScore(score) {
     return Number.isFinite(score) ? activityScoreFormat.format(score) + " / 100" : "Unscored";
 }
 
+function speechPracticeMetrics(record) {
+    const duration = Number.isFinite(record.durationSeconds) ? Math.round(record.durationSeconds) : null;
+    const minutes = Math.floor(duration / 60);
+    const seconds = duration % 60;
+    return [
+        ["Confidence", Number.isFinite(record.confidencePercent) ? `${activityScoreFormat.format(record.confidencePercent)}%` : null],
+        ["Speaking pace", Number.isFinite(record.paceWpm) ? `${activityScoreFormat.format(record.paceWpm)} wpm` : null],
+        ["Duration", duration === null ? null : minutes ? `${minutes}m ${seconds}s` : `${seconds}s`]
+    ].filter(([, value]) => value !== null);
+}
+
+function renderPracticeActions(record, label, showView = true) {
+    const kind = record.kind === "speech" ? "speech" : "interview";
+    const recordId = encodeURIComponent(record.id);
+    const menuId = `practice-actions-${kind}-${recordId}`;
+    const date = escapeHtml(formatActivityDate(record.date));
+    const view = kind === "speech"
+        ? '<button type="button" data-practice-action="view">View feedback</button>'
+        : `<a href="results.html?sessionId=${recordId}">View feedback</a>`;
+    return `<button type="button" class="practice-actions__trigger" popovertarget="${menuId}"
+      aria-label="More actions for ${escapeHtml(label)} from ${date}"><span aria-hidden="true">⋮</span></button>
+      <div id="${menuId}" class="practice-actions__menu" popover data-practice-kind="${kind}" data-practice-id="${recordId}">
+        ${showView ? view : ""}
+        <button type="button" data-practice-action="delete">Delete</button>
+      </div>`;
+}
+
+function feedbackParagraphs(text) {
+    const paragraphs = text.trim().split(/\n\s*\n/);
+    if (paragraphs.length > 1) return paragraphs;
+
+    const transition = text.match(/[.!?]\s+(?=(?:however|to improve|for your next|one way to improve|try|consider)\b)/i);
+    if (transition) {
+        const boundary = transition.index + transition[0].length;
+        return [text.slice(0, boundary).trim(), text.slice(boundary).trim()];
+    }
+    return paragraphs;
+}
+
+function initPracticeActions(container, getRecords, onDeleted, onError) {
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="deletePracticeDialog" class="practice-dialog practice-delete-dialog" aria-labelledby="deletePracticeTitle" aria-describedby="deletePracticeDescription deletePracticeWarning">
+    <form method="dialog" class="practice-dialog__form">
+      <header class="practice-dialog__header">
+        <h2 id="deletePracticeTitle">Are you sure want to delete?</h2>
+      </header>
+      <div class="practice-dialog__body practice-delete-dialog__details">
+        <p id="deletePracticeDescription"></p>
+        <p id="deletePracticeWarning">This action cannot be undone.</p>
+      </div>
+      <footer class="practice-dialog__actions">
+        <button type="submit" class="practice-dialog__cancel" value="cancel" autofocus>Cancel</button>
+        <button type="submit" class="practice-dialog__primary" value="delete">Delete</button>
+      </footer>
+    </form>
+  </dialog>
+      <dialog id="viewSpeechDialog" class="practice-dialog practice-view-dialog" aria-labelledby="viewSpeechTitle" aria-describedby="viewSpeechSummary">
+        <form method="dialog" class="practice-dialog__form">
+          <header class="practice-dialog__header">
+            <h2 id="viewSpeechTitle">Speech feedback</h2>
+            <p id="viewSpeechSummary"></p>
+          </header>
+          <div class="practice-dialog__body">
+            <div class="practice-view-dialog__recording">
+              <h3>Recording</h3>
+              <audio id="viewSpeechRecording" controls preload="none" aria-label="Practice recording" hidden></audio>
+              <p id="viewSpeechRecordingStatus" role="status"></p>
+            </div>
+            <section class="practice-view-dialog__feedback" aria-label="AI feedback">
+              <div id="viewSpeechFeedback" aria-live="polite"></div>
+              <button id="viewSpeechFeedbackToggle" class="practice-view-dialog__feedback-toggle" type="button"
+                aria-controls="viewSpeechFeedback" aria-expanded="false" hidden>Show more</button>
+            </section>
+          </div>
+          <footer class="practice-dialog__actions">
+            <button class="practice-dialog__cancel" autofocus>Close</button>
+          </footer>
+        </form>
+      </dialog>`);
+    const deleteDialog = document.getElementById("deletePracticeDialog");
+    const deleteDescription = document.getElementById("deletePracticeDescription");
+    const viewDialog = document.getElementById("viewSpeechDialog");
+    const viewSummary = document.getElementById("viewSpeechSummary");
+    const viewFeedback = document.getElementById("viewSpeechFeedback");
+    const feedbackToggle = document.getElementById("viewSpeechFeedbackToggle");
+    let fullFeedback = [];
+    let previewFeedback = [];
+    const recording = document.getElementById("viewSpeechRecording");
+    const recordingStatus = document.getElementById("viewSpeechRecordingStatus");
+    let speechViewRequest;
+    let speechPracticeId;
+    let pendingDelete;
+    let deleting = false;
+
+    deleteDialog.addEventListener("close", async () => {
+        const record = pendingDelete;
+        pendingDelete = undefined;
+        if (!record || deleteDialog.returnValue !== "delete") return;
+
+        deleting = true;
+        try {
+            const response = await apiRequest(`/activity/${encodeURIComponent(record.kind)}/${encodeURIComponent(record.id)}`, {method: "DELETE"});
+            if (!response.success) throw new Error(response.message);
+            await onDeleted();
+        } catch (error) {
+            onError(error.message || "Could not delete the practice. Try again.");
+        } finally {
+            deleting = false;
+        }
+    });
+
+    function stopRecording() {
+        if (!recording.hasAttribute("src")) return;
+        recording.pause();
+        recording.removeAttribute("src");
+        recording.load();
+    }
+
+    function renderFeedback(expanded) {
+        const restoreFocus = document.activeElement === feedbackToggle;
+        const paragraphs = expanded ? fullFeedback : previewFeedback;
+        viewFeedback.replaceChildren(...paragraphs.map(text => {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = text;
+            return paragraph;
+        }));
+
+        if (!feedbackToggle.hidden) {
+            feedbackToggle.textContent = expanded ? "Show less" : "Show more";
+            feedbackToggle.setAttribute("aria-expanded", String(expanded));
+            viewFeedback.lastElementChild.append(" ", feedbackToggle);
+            if (restoreFocus) feedbackToggle.focus({preventScroll: true});
+        }
+    }
+
+    feedbackToggle.addEventListener("click", () => {
+        renderFeedback(feedbackToggle.getAttribute("aria-expanded") !== "true");
+    });
+
+    async function showFeedback() {
+        const {signal} = speechViewRequest;
+        feedbackToggle.hidden = true;
+        viewFeedback.textContent = "Loading feedback…";
+        try {
+            const result = await apiRequest(`/speech/feedback?practiceId=${encodeURIComponent(speechPracticeId)}`, {signal});
+            if (signal.aborted || !viewDialog.open) return;
+
+            const text = result.data?.feedback?.trim();
+            if (!text) {
+                viewFeedback.textContent = "AI feedback wasn’t saved for this attempt.";
+                return;
+            }
+            fullFeedback = feedbackParagraphs(text);
+            const previewLimit = 210;
+            const characters = Array.from(text);
+            feedbackToggle.hidden = characters.length <= previewLimit;
+            if (feedbackToggle.hidden) {
+                previewFeedback = fullFeedback;
+            } else {
+                const prefix = characters.slice(0, previewLimit).join("");
+                const wordBoundary = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"));
+                const end = wordBoundary >= previewLimit - 40 ? wordBoundary : prefix.length;
+                previewFeedback = feedbackParagraphs(prefix.slice(0, end).trimEnd() + "…");
+            }
+            renderFeedback(false);
+        } catch {
+            if (!signal.aborted && viewDialog.open) {
+                viewFeedback.textContent = "Could not load AI feedback. Close this dialog and try again.";
+            }
+        }
+    }
+
+    viewDialog.addEventListener("close", () => {
+        if (!viewDialog.open) {
+            speechViewRequest?.abort();
+            stopRecording();
+        }
+    });
+    recording.addEventListener("error", () => {
+        if (viewDialog.open && recording.hasAttribute("src")) {
+            recording.hidden = true;
+            recordingStatus.textContent = "Could not play this recording.";
+        }
+    });
+
+    container.addEventListener("click", event => {
+        const trigger = event.target.closest(".practice-actions__trigger");
+        if (trigger) {
+            const menu = trigger.popoverTargetElement;
+            const bounds = trigger.getBoundingClientRect();
+            menu.style.right = `${Math.max(8, window.innerWidth - bounds.right)}px`;
+            const spaceBelow = window.innerHeight - bounds.bottom;
+            menu.style.top = spaceBelow >= 96 ? `${bounds.bottom + 4}px` : "auto";
+            menu.style.bottom = spaceBelow >= 96 ? "auto" : `${window.innerHeight - bounds.top + 4}px`;
+            return;
+        }
+
+        const action = event.target.closest("[data-practice-action]");
+        if (!action) return;
+        const menu = action.closest(".practice-actions__menu");
+        const record = getRecords().find(entry =>
+            entry.kind === menu.dataset.practiceKind && String(entry.id) === menu.dataset.practiceId);
+        if (!record || deleting) return;
+
+        menu.hidePopover();
+        menu.previousElementSibling.focus({preventScroll: true});
+        if (action.dataset.practiceAction === "view") {
+            viewSummary.textContent = [record.type, formatActivityDate(record.date)].filter(Boolean).join(" · ");
+            stopRecording();
+            recording.hidden = !record.hasRecording;
+            recordingStatus.textContent = record.hasRecording ? "" : "No recording was saved for this practice.";
+            speechViewRequest?.abort();
+            speechViewRequest = new AbortController();
+            speechPracticeId = record.id;
+            transcriptLoaded = false;
+            viewDialog.showModal();
+            showFeedback();
+            if (record.hasRecording) recording.src = `/api/speech/recording?practiceId=${encodeURIComponent(record.id)}`;
+        } else {
+            pendingDelete = record;
+            deleteDialog.returnValue = "cancel";
+            const label = record.kind === "speech" ? "Speech Practice" : "AI Interview";
+            deleteDescription.textContent = `${label} · ${formatActivityDate(record.date)}`;
+            deleteDialog.showModal();
+        }
+    });
+
+    const closeMenu = () => container.querySelector(".practice-actions__menu:popover-open")?.hidePopover();
+    window.addEventListener("scroll", closeMenu, {capture: true});
+    window.addEventListener("resize", closeMenu);
+}
+
 async function loadRecentActivity() {
     const list = document.getElementById("recentActivityRows");
     if (!list) return;
@@ -292,33 +470,11 @@ async function loadRecentActivity() {
                   <div><strong>${label}</strong><span class="recent-activity__date">${date}</span></div>
                 </div>
                 <span class="recent-activity__score${unscored}">${formatActivityScore(entry.score)}</span>
-                ${speech ? "" : `<a class="recent-activity__view" href="results.html?sessionId=${encodeURIComponent(entry.id)}"
-                  aria-label="View ${label} from ${date}">View</a>`}
-                <details class="recent-activity__options">
-                  <summary aria-label="More actions for ${label} from ${date}"><span aria-hidden="true">⋮</span></summary>
-                  <div class="recent-activity__popover">
-                    <button type="button" data-kind="${speech ? "speech" : "interview"}" data-id="${encodeURIComponent(entry.id)}">Delete from history</button>
-                    <small role="status"></small>
-                  </div>
-                </details>
+                ${renderPracticeActions(entry, label, false)}
               </li>`;
         }).join("");
-        list.addEventListener("click", async event => {
-            const button = event.target.closest(".recent-activity__popover button");
-            if (!button || button.disabled || !window.confirm("Delete this practice from My History?")) return;
-            const message = button.nextElementSibling;
-            button.disabled = true;
-            try {
-                const result = await apiRequest("/activity/" + button.dataset.kind + "/" + button.dataset.id, {method: "DELETE"});
-                if (result.success) {
-                    window.location.reload();
-                    return;
-                }
-                message.textContent = result.message;
-            } catch (error) {
-                message.textContent = "Could not delete the practice. Try again.";
-            }
-            button.disabled = false;
+        initPracticeActions(list, () => result.data, () => window.location.reload(), message => {
+            status.textContent = message;
         });
     } catch (error) {
         status.textContent = "Could not load recent activity.";
@@ -386,9 +542,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     loadDashboard();
     loadRecentActivity();
     loadCategories();
-    initDifficultyPicker();
-    const startButton = document.getElementById("startInterview");
-    if (startButton) startButton.addEventListener("click", generateInterviewQuestions);
+    initInterviewOptions();
     loadHistory();
     renderResults();
 });

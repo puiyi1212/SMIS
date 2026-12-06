@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard | SMIS</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
-  <link rel="stylesheet" href="css/style.css?v=tapered-wave">
-  <link rel="stylesheet" href="css/dashboard.css?v=soft-workspace-actions">
-  <script src="js/script.js?v=practice-summary" defer></script>
+  <link rel="stylesheet" href="css/style.css?v=mobile-nav">
+  <link rel="stylesheet" href="css/dashboard.css?v=shared-avatar">
+  <script src="js/script.js?v=shared-avatar" defer></script>
   <script src="js/dashboard-performance.js?v=weekly-view" defer></script>
 </head>
 <body class="workspace-page dashboard-page">
@@ -28,7 +28,10 @@
     <main class="main-content">
       <header class="topbar">
         <h1 class="workspace-title"><span class="workspace-title__icon" aria-hidden="true"></span>Dashboard</h1>
-        <a class="avatar" id="avatar" href="profile.html" aria-label="View profile">S</a>
+        <a class="avatar" id="avatar" href="profile.html" aria-label="View profile">
+          <span id="dashboardAvatarInitial" aria-hidden="true">S</span>
+          <img id="dashboardAvatarPicture" alt="" width="42" height="42" hidden>
+        </a>
       </header>
 
       <section class="welcome" aria-labelledby="welcomeTitle">
@@ -104,8 +107,8 @@
             <div class="practice-card__copy">
               <span class="practice-card__icon" aria-hidden="true"><i class="sidebar-icon sidebar-icon--gamepad"></i></span>
               <h3 id="interviewPracticeTitle">Interview Game</h3>
-              <p id="interviewPracticeDescription">Answer mock interview questions and get a scored AI review.</p>
-              <a class="practice-card__action" href="interview.html" aria-describedby="interviewPracticeDescription">Start interview <span aria-hidden="true">→</span></a>
+              <p id="interviewPracticeDescription">Choose an interview category and difficulty.</p>
+              <a class="practice-card__action" href="interview.html" aria-describedby="interviewPracticeDescription">Set up interview <span aria-hidden="true">→</span></a>
             </div>
             <div class="practice-card__mascot" aria-hidden="true">
               <img src="images/dashboard-interview-reference-peek.png" width="232" height="198" alt="" decoding="async" loading="lazy">
