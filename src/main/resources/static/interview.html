@@ -2,8 +2,8 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Interview Game | SMIS</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
 <link rel="stylesheet" href="css/style.css?v=mobile-nav">
-<link rel="stylesheet" href="css/interview-room.css?v=setup-only"></head>
-<body class="workspace-page"><div class="app-shell"><aside class="sidebar">
+<link rel="stylesheet" href="css/interview-room.css?v=results-layout"></head>
+<body class="workspace-page interview-workspace"><div class="app-shell"><aside class="sidebar">
       <a class="brand" href="dashboard.html">
         <img src="images/smis-graduation-logo.png" width="36" height="36" alt="">
         <b>SMIS</b>
@@ -28,23 +28,45 @@
           </div>
           <p class="eyebrow">DIFFICULTY</p>
           <div id="difficultyGrid" class="difficulty-select" role="radiogroup" aria-label="Interview difficulty">
-            <button type="button" class="difficulty-card difficulty-card--easy" role="radio" aria-checked="false">
+            <button type="button" class="difficulty-card difficulty-card--easy" role="radio" aria-checked="false" data-value="easy" tabindex="0">
               <span class="difficulty-card__stars" aria-hidden="true">★</span>
               <strong>Easy</strong><small> Warm-ups and openers. Ideal first run.</small>
             </button>
-            <button type="button" class="difficulty-card difficulty-card--medium" role="radio" aria-checked="false">
+            <button type="button" class="difficulty-card difficulty-card--medium" role="radio" aria-checked="false" data-value="medium" tabindex="-1">
               <span class="difficulty-card__stars" aria-hidden="true">★★</span>
               <strong>Medium</strong><small> Practise with questions at a typical interview level.</small>
             </button>
-            <button type="button" class="difficulty-card difficulty-card--hard" role="radio" aria-checked="false">
+            <button type="button" class="difficulty-card difficulty-card--hard" role="radio" aria-checked="false" data-value="hard" tabindex="-1">
               <span class="difficulty-card__stars" aria-hidden="true">★★★</span>
               <strong>Hard</strong><small> Curveballs and pressure. For polished candidates.</small>
             </button>
           </div>
         </fieldset>
+        <p id="interviewSetupStatus" class="interview-setup__status" role="status"></p>
       </section>
+
+      <div id="practiceBattle" class="interview-results" hidden>
+        <div class="battle-left"></div>
+        <aside id="practicePerformance" class="review-card interview-analytics" aria-label="Your Performance">
+          <h2>Your Performance</h2>
+          <div class="interview-score-summary">
+            <div id="practiceMetrics" class="interview-score-metrics"></div>
+            <progress id="practiceProgress" class="interview-progress" aria-label="Questions answered"></progress>
+            <p id="practiceProgressLabel" class="review-limitation"></p>
+          </div>
+          <div id="practiceTrend"></div>
+          <div id="practiceBreakdown"></div>
+          <section class="interview-metric interview-score-feedback">
+            <h3>AI Feedback</h3>
+            <p>Analyse your interview to get feedback on your answers.</p>
+          </section>
+        </aside>
+      </div>
     </main>
   </div>
-  <script src="js/script.js?v=setup-only"></script>
+  <script src="js/script.js?v=interview-draft"></script>
+  <script src="js/interview-battle.js?v=shorter-feedback"></script>
+  <script type="module" src="js/interviewer-motion.js?v=thumbs-up"></script>
+  <script src="js/interview-practice.js?v=results-layout"></script>
 </body>
 </html>

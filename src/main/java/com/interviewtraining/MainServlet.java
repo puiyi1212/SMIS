@@ -383,9 +383,11 @@ public class MainServlet {
     public ResponseEntity<byte[]> getProfileCover(HttpServletRequest request) {
         String studentId = requireStudentId(request);
         ProfilePicture cover = database.query("""
-                SELECT cover_image, image_type FROM student_profile_covers WHERE student_id = ?
+                SELECT profile_cover, profile_cover_type
+                FROM students
+                WHERE student_id = ? AND (profile_cover IS NOT NULL OR profile_cover_removed)
                 """, rows -> rows.next()
-                ? new ProfilePicture(rows.getBytes("cover_image"), rows.getString("image_type"))
+                ? new ProfilePicture(rows.getBytes("profile_cover"), rows.getString("profile_cover_type"))
                 : null, studentId);
 
         if (cover == null) {
@@ -417,10 +419,10 @@ public class MainServlet {
             }
 
             database.update("""
-                    INSERT INTO student_profile_covers (student_id, cover_image, image_type)
-                    VALUES (?, ?, ?) AS uploaded
-                    ON DUPLICATE KEY UPDATE cover_image = uploaded.cover_image, image_type = uploaded.image_type
-                    """, studentId, image, type);
+                    UPDATE students
+                    SET profile_cover = ?, profile_cover_type = ?, profile_cover_removed = FALSE
+                    WHERE student_id = ?
+                    """, image, type, studentId);
             return new ApiResponse(true, "Cover updated.", null);
         } catch (IOException error) {
             return new ApiResponse(false, "Could not read the cover image.", null);
@@ -444,9 +446,9 @@ public class MainServlet {
     public ApiResponse removeProfileCover(HttpServletRequest request) {
         String studentId = requireStudentId(request);
         database.update("""
-                INSERT INTO student_profile_covers (student_id, cover_image, image_type)
-                VALUES (?, NULL, NULL)
-                ON DUPLICATE KEY UPDATE cover_image = NULL, image_type = NULL
+                UPDATE students
+                SET profile_cover = NULL, profile_cover_type = NULL, profile_cover_removed = TRUE
+                WHERE student_id = ?
                 """, studentId);
         return new ApiResponse(true, "Cover removed.", null);
     }
@@ -615,7 +617,7 @@ public class MainServlet {
                     saved.put("score", rows.getBigDecimal("overall_score"));
                     saved.put("confidencePercent", rows.getBigDecimal("confidence_percent"));
                     saved.put("paceWpm", rows.getBigDecimal("pace_wpm"));
-                    saved.put("feedback", rows.getString("ai_feedback"));
+                    saved.put("feedback", SpeechAnalysis.speechFeedbackParagraph(rows.getString("ai_feedback")));
 
                     return saved;
                 },
@@ -801,6 +803,33 @@ public class MainServlet {
         }
 
         return new ApiResponse(true, "Questions loaded.", questions);
+    }
+
+    @PostMapping("/question-bank")
+    public ApiResponse questionBank(
+            @RequestParam String category,
+            @RequestParam String difficulty,
+            HttpServletRequest request) {
+        requireStudentId(request);
+        if (!interviewManager.isValidCategory(category)) {
+            return new ApiResponse(false, "Choose a valid interview category.", null);
+        }
+        if (!isValidDifficulty(difficulty)) {
+            return new ApiResponse(false, "Choose a valid interview difficulty.", null);
+        }
+        return speechAnalysis.generateInterviewQuestions(category, difficulty);
+    }
+
+    @PostMapping("/interview/reply")
+    public ApiResponse interviewReply(@RequestBody InterviewReplyRequest body, HttpServletRequest request) {
+        requireStudentId(request);
+        if (!interviewManager.isValidCategory(body.category) || !isValidDifficulty(body.difficulty)
+                || body.question == null || body.question.isBlank() || body.question.length() > 4000
+                || body.answer == null || body.answer.isBlank() || body.answer.length() > 4000
+                || body.previousReply == null || body.previousReply.length() > 600) {
+            return new ApiResponse(false, "The interview turn is incomplete.", null);
+        }
+        return speechAnalysis.replyToInterview(body);
     }
 
     // =========================
@@ -1029,6 +1058,10 @@ public class MainServlet {
             );
         }
 
+        if (request.durationSeconds != null && request.durationSeconds < 0) {
+            return new ApiResponse(false, "Invalid interview duration.", null);
+        }
+
         String difficulty = request.difficulty == null
                 ? "medium"
                 : request.difficulty;
@@ -1093,11 +1126,22 @@ public class MainServlet {
             return review;
         }
 
+        var reviewData = (com.fasterxml.jackson.databind.node.ObjectNode) review.data;
+        var comparison = reviewData.putObject("comparison");
+        comparison.set("questions", json.valueToTree(questions));
+        comparison.set("answers", json.valueToTree(request.answers));
+        comparison.put("difficulty", difficulty);
+        comparison.put("rubric", "interview-skills");
+        comparison.set("questionScores", reviewData.remove("questionScores"));
+        if (request.durationSeconds != null) {
+            comparison.put("durationSeconds", request.durationSeconds);
+        }
+
         InterviewSession session = interviewManager.saveSession(
                 studentId,
                 request.category,
                 difficulty,
-                (JsonNode) review.data,
+                reviewData,
                 LocalDateTime.now(reportingZone)
         );
 
@@ -1194,7 +1238,9 @@ public class MainServlet {
                             row.getBoolean("has_recording"),
                             row.getString("difficulty"),
                             review == null ? null : review.isArray() ? review : review.path("scores"),
-                            review != null && review.isObject()
+                            review != null && review.isObject(),
+                            review != null && ("interview-skills".equals(review.path("comparison").path("rubric").asText())
+                                    || review.path("comparison").path("benchmarkScores").isArray())
                     );
                 },
                 studentId,
@@ -1301,7 +1347,8 @@ public class MainServlet {
             boolean hasRecording,
             String difficulty,
             JsonNode assessmentScores,
-            boolean aiReviewed) {}
+            boolean aiReviewed,
+            boolean battleRubric) {}
 
     // =========================
     // INTERVIEW RESULT
@@ -1352,10 +1399,16 @@ public class MainServlet {
 
     private record ProfileView(String studentId, String name, String email, String bio) {}
 
+    public static class InterviewReplyRequest {
+        public String category, difficulty, question, answer, previousReply;
+        public boolean allowFollowUp = true;
+    }
+
     public static class SubmitRequest {
         public String category, difficulty;
         public String[] questions;
         public String[] answers;
+        public Long durationSeconds;
     }
 
     public static class ApiResponse {
@@ -1437,6 +1490,7 @@ public class MainServlet {
         public String category, date, feedback;
         public String strengths, weaknesses, suggestions;
         public String evidence;
+        public JsonNode comparison;
 
         public boolean aiReviewed;
 
@@ -1458,6 +1512,7 @@ public class MainServlet {
             scores = s.getScores();
 
             evidence = s.getEvidence();
+            comparison = s.getComparison();
             aiReviewed = s.isAiReviewed();
         }
     }

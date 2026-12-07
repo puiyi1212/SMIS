@@ -294,7 +294,7 @@
     background: var(--pale);
 }
 #analysisFeedback {
-    white-space: pre-wrap;
+    margin: 0;
     overflow-wrap: anywhere;
 }
 .speech-review-score {

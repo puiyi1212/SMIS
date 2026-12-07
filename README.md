@@ -7,7 +7,7 @@
 SMIS is a web application for students to practise speaking and prepare for interviews. It uses Spring Boot, Java 17, and MySQL.
 
 - **Speech Studio** lets students record or upload audio, play it back, and get an AI transcript, score, and feedback.
-- **Interview Game** lets students choose an interview category and work through practice questions.
+- **Interview Game** generates five practice questions based on the selected category and difficulty.
 - **Dashboard and My History** show practice scores and recent activity.
 
 ## Installation Guide
@@ -61,9 +61,9 @@ To browse the database, create a **Standard (TCP/IP)** connection using the defa
 | Password | The value of `DB_PASSWORD` in your local `.env` |
 | Default schema | `db_smis` |
 
-### Step 3. Configure AI for Speech Studio
+### Step 3. Configure AI
 
-Create an API key and paste it after `ILMU_API_KEY=` in your local `.env`. Speech Studio uses this key for transcription and AI review. [ILMU Console](https://console.ilmu.ai/)
+Create an API key and paste it after `ILMU_API_KEY=` in your local `.env`. Speech Studio uses this key for transcription and AI review. Interview Game uses it to generate practice questions and review submitted answers. [ILMU Console](https://console.ilmu.ai/)
 
 If you already use OpenAI, you can set `OPENAI_API_KEY` instead and leave `ILMU_API_KEY` blank. Restart Spring Boot whenever you change the key.
 
@@ -100,7 +100,7 @@ After registration, log in using the same **Student ID** and password. SMIS stor
 ## Using SMIS
 
 1. In **Speech Studio**, select **Speech**, **Presentation**, or **Interview**. Record with your microphone or upload an audio file up to 20 MB. Select **Analyse recording** for the transcript, score, and feedback.
-2. In **Interview Game**, select a category and use **Next** to move through the questions.
+2. In **Interview Game**, select a category and difficulty to load the questions. Select **Start interview** to hear the AI interviewer. Turn on the **Microphone** to answer, then turn it off to receive feedback or a follow-up. After all five answers are transcribed, select **Analyse interview** in the last round. You can use **End interview** to stop and resume from the saved draft. The **Camera** icon controls video independently. Where browser speech recognition is supported, transcript text appears as you speak. Stop recording to get the final transcript. The review shows response playback, a score breakdown by skill, and coaching feedback. Camera recording is available on localhost or HTTPS. Videos stay in the current tab, while submitted text and scores can be reopened from My History.
 3. Open **My History** to see saved practice entries, or use the dashboard to track scores and recent activity.
 
 ## Frontend Development

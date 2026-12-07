@@ -1,6 +1,7 @@
 /* My History page: loads practice records, renders summary cards, an SVG score
    bar chart, and the practice records table with edit/delete actions. */
 const API = "/api";
+const INTERVIEW_BATTLE_METRICS = ["Content", "Structure", "Clarity", "Confidence", "Engagement"];
 const AI_SCORE_LABELS = ["Relevance", "Structure", "Specificity", "Completeness", "Language clarity"];
 const RULE_SCORE_LABELS = ["Relevance", "Communication", "Confidence proxy", "Content quality", "Language & grammar"];
 const scoreFormat = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
@@ -57,7 +58,8 @@ function recordDetails(record) {
             `<span class="history-detail-score">${label} <b>${escapeHtml(value)}</b></span>`
         ).join("") || "No additional metrics";
     }
-    const labels = record.aiReviewed ? AI_SCORE_LABELS : RULE_SCORE_LABELS;
+    const labels = record.battleRubric ? INTERVIEW_BATTLE_METRICS
+        : record.aiReviewed ? AI_SCORE_LABELS : RULE_SCORE_LABELS;
     const scores = Array.isArray(record.assessmentScores) ? record.assessmentScores : [];
     const details = scores.flatMap((score, index) => Number.isFinite(score)
         ? [[labels[index] ?? `Score ${index + 1}`, formatScore(score)]] : []);

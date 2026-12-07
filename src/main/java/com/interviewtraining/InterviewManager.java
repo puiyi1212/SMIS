@@ -166,6 +166,7 @@ public class InterviewManager {
 
     private void applyAiFeedback(InterviewSession session, JsonNode review) {
         session.setAiReview(review.path("evidence").asText(""));
+        session.setComparison(review.get("comparison"));
         session.setFeedback("Interview feedback");
         session.setStrengths(review.path("strengths").asText());
         session.setWeaknesses(review.path("weaknesses").asText());

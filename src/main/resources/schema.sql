@@ -5,10 +5,13 @@ CREATE TABLE IF NOT EXISTS students (
     password_hash VARCHAR(128) NOT NULL,
     profile_picture MEDIUMBLOB,
     profile_picture_type VARCHAR(255),
-    profile_bio VARCHAR(140)
+    profile_bio VARCHAR(140),
+    profile_cover MEDIUMBLOB,
+    profile_cover_type VARCHAR(32),
+    profile_cover_removed BOOLEAN NOT NULL DEFAULT FALSE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Add profile photo and bio storage to existing installations.
+-- Add profile photo, bio, and cover storage to existing installations.
 SET @smis_student_profile_alter = CONCAT_WS(', ',
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_picture'),
@@ -18,21 +21,21 @@ SET @smis_student_profile_alter = CONCAT_WS(', ',
         NULL, 'ADD COLUMN profile_picture_type VARCHAR(255)'),
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_bio'),
-        NULL, 'ADD COLUMN profile_bio VARCHAR(140)'));
+        NULL, 'ADD COLUMN profile_bio VARCHAR(140)'),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_cover'),
+        NULL, 'ADD COLUMN profile_cover MEDIUMBLOB'),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_cover_type'),
+        NULL, 'ADD COLUMN profile_cover_type VARCHAR(32)'),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'students' AND COLUMN_NAME = 'profile_cover_removed'),
+        NULL, 'ADD COLUMN profile_cover_removed BOOLEAN NOT NULL DEFAULT FALSE'));
 SET @smis_student_profile_sql = IF(@smis_student_profile_alter = '', 'SELECT 1',
     CONCAT('ALTER TABLE students ', @smis_student_profile_alter));
 PREPARE smis_student_migrate FROM @smis_student_profile_sql;
 EXECUTE smis_student_migrate;
 DEALLOCATE PREPARE smis_student_migrate;
-
--- A missing row uses the default cover. A row without an image hides the cover.
-CREATE TABLE IF NOT EXISTS student_profile_covers (
-    student_id VARCHAR(191) NOT NULL PRIMARY KEY,
-    cover_image MEDIUMBLOB,
-    image_type VARCHAR(32),
-    CONSTRAINT fk_profile_cover_student FOREIGN KEY (student_id)
-        REFERENCES students(student_id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS speech_practices (
     practice_id INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY,

@@ -1,4 +1,13 @@
 const API = "/api";
+const INTERVIEW_DRAFT_KEY = "smis.interviewDraft";
+
+function clearInterviewDraft() {
+    try {
+        sessionStorage.removeItem(INTERVIEW_DRAFT_KEY);
+    } catch {
+        // Storage can be unavailable in private or restricted contexts.
+    }
+}
 function clearLegacyLoginData() {
     try {
         localStorage.removeItem("studentId");
@@ -32,6 +41,7 @@ async function login() {
     try {
         const result = await apiRequest("/login", {method:"POST", body:JSON.stringify({studentId,password})});
         if (result.success) {
+            clearInterviewDraft();
             window.location.href = "dashboard.html";
         } else message.textContent = result.message;
     } catch (error) { message.textContent = "Cannot connect to the server. Make sure Spring Boot is running."; }
@@ -60,6 +70,7 @@ async function registerStudent() {
 async function logout() {
     try {
         await apiRequest("/logout", {method: "POST", body: "{}"});
+        clearInterviewDraft();
         window.location.replace("index.html");
     } catch (error) {
         alert("Could not log out. Please try again.");
@@ -131,38 +142,6 @@ function showStatChange(element, change) {
     element.title = "Last 7 days compared with the previous 7 days";
     element.setAttribute("aria-label", formatted + " compared with the previous 7 days");
 }
-async function loadCategories() {
-    const grid = document.getElementById("categoryGrid");
-    if (!grid) return;
-    const status = document.getElementById("categoryStatus");
-    try {
-        const categories = await apiRequest("/categories");
-        status.textContent = "";
-        grid.innerHTML = categories.map(category => `
-            <button type="button" class="category-card" role="radio" aria-checked="false">
-                <strong>${escapeHtml(category.name)}</strong>
-                <small>${escapeHtml(category.description)}</small>
-            </button>`).join("");
-    } catch (error) {
-        status.textContent = "Could not load categories. Refresh to try again.";
-    }
-}
-
-function initInterviewOptions() {
-    const options = document.getElementById("interviewOptions");
-    if (!options) return;
-
-    options.addEventListener("click", event => {
-        const selected = event.target.closest('[role="radio"]');
-        if (!selected) return;
-
-        const group = selected.closest('[role="radiogroup"]');
-        group.querySelectorAll('[role="radio"]').forEach(card => {
-            card.setAttribute("aria-checked", String(card === selected));
-        });
-    });
-}
-
 async function renderResults() {
     const container=document.getElementById("resultContent");
     if (!container) return;
@@ -183,20 +162,9 @@ async function renderResults() {
         container.textContent = "Could not load result.";
         return;
     }
-    const names=r.aiReviewed ? ["Relevance · 25%","Structure · 20%","Specificity · 15%","Completeness · 25%","Language clarity · 15%"] : ["Relevance · 25%","Communication · 20%","Confidence proxy · 15%","Content quality · 25%","Language & grammar · 15%"];
-    let scoreHtml="";
-    for(let i=0;i<5;i++) scoreHtml+=`<div class="score-item"><strong>${Number(r.scores[i]).toFixed(1)}</strong><span>${names[i]}</span></div>`;
-    container.innerHTML=`<p class="eyebrow">${escapeHtml(r.category)} · ${escapeHtml(r.date)}</p>
-    <div class="score-number">${Number(r.totalScore).toFixed(1)}<small style="font-size:18px"> / 100</small></div>
-    <h2>${escapeHtml(r.feedback)}</h2><p class="muted">Your transcript-based practice score</p>
-    <div class="score-grid">${scoreHtml}</div>
-    <div class="feedback-grid">
-    <div class="feedback-card"><h3>Strengths</h3><p>${escapeHtml(r.strengths)}</p></div>
-    <div class="feedback-card"><h3>Areas to improve</h3><p>${escapeHtml(r.weaknesses)}</p></div>
-    <div class="feedback-card"><h3>Suggestions</h3><p>${escapeHtml(r.suggestions)}</p></div></div>
-    ${r.aiReviewed && r.evidence ? `<h3>Evidence from your answer</h3><blockquote>${escapeHtml(r.evidence)}</blockquote>` : ""}
-    <p class="muted" style="margin-top:22px"><b>Scoring limitation:</b> ${r.aiReviewed ? "This AI review assesses answer content and wording. Delivery, pronunciation, and confidence are outside its scope." : "This saved result uses the original rule-based text assessment."}</p>`;
+    showInterviewBattle(container, r);
 }
+
 function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
@@ -541,8 +509,6 @@ document.addEventListener("DOMContentLoaded",()=>{
     clearLegacyLoginData();
     loadDashboard();
     loadRecentActivity();
-    loadCategories();
-    initInterviewOptions();
     loadHistory();
     renderResults();
 });

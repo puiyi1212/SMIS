@@ -1,5 +1,6 @@
 package com.interviewtraining;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
@@ -17,6 +18,7 @@ public class InterviewSession {
     private String status;
     private String evidence;
     private boolean aiReviewed;
+    private JsonNode comparison;
 
     InterviewSession(int sessionId, String studentId, String category, LocalDateTime completedAt) {
         this(sessionId, studentId, category, completedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
@@ -49,6 +51,8 @@ public class InterviewSession {
     public void setSuggestions(String suggestions) { this.suggestions = suggestions; }
     public String getDate() { return date; }
     public String getEvidence() { return evidence; }
+    JsonNode getComparison() { return comparison; }
+    void setComparison(JsonNode comparison) { this.comparison = comparison; }
     public boolean isAiReviewed() { return aiReviewed; }
     void setAiReview(String evidence) { this.evidence = evidence; this.aiReviewed = true; }
     public String getStatus() { return status; }
