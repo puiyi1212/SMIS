@@ -1,18 +1,15 @@
 
 package com.interviewtraining;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -26,6 +23,9 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.HexFormat;
+import java.util.Arrays;
+import java.util.Comparator;
+import static com.interviewtraining.TextStore.*;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -43,7 +43,7 @@ public class MainServlet {
     private final StudentManager studentManager;
     private final InterviewManager interviewManager;
     private final SpeechAnalysis speechAnalysis;
-    private final JdbcTemplate database;
+    private final TextStore store;
     private final ObjectMapper json;
     private final ZoneId reportingZone;
 
@@ -77,14 +77,14 @@ public class MainServlet {
             StudentManager studentManager,
             InterviewManager interviewManager,
             SpeechAnalysis speechAnalysis,
-            JdbcTemplate database,
+            TextStore store,
             ObjectMapper json,
             @Value("${smis.reporting-zone:Asia/Kuala_Lumpur}") String reportingZone) {
 
         this.studentManager = studentManager;
         this.interviewManager = interviewManager;
         this.speechAnalysis = speechAnalysis;
-        this.database = database;
+        this.store = store;
         this.json = json;
         this.reportingZone = ZoneId.of(reportingZone);
     }
@@ -197,12 +197,12 @@ public class MainServlet {
     }
 
     private ProfileView readProfile(String studentId) {
-        return database.query("""
-                SELECT student_id, name, email, profile_bio FROM students WHERE student_id = ?
-                """, rows -> rows.next()
-                ? new ProfileView(rows.getString("student_id"), rows.getString("name"),
-                        rows.getString("email"), rows.getString("profile_bio"))
-                : null, studentId);
+        Account account = store.account(studentId);
+        return account == null ? null : profileView(account);
+    }
+
+    private static ProfileView profileView(Account account) {
+        return new ProfileView(account.id(), account.name(), account.email(), account.bio());
     }
 
     // =========================
@@ -237,22 +237,12 @@ public class MainServlet {
             throw new ValidationException("Keep your bio to 140 characters or fewer.");
         }
 
-        try {
-            database.update("""
-                    UPDATE students SET name = ?, email = ?, profile_bio = COALESCE(?, profile_bio)
-                    WHERE student_id = ?
-                    """, name, email, bio, studentId);
-
-            ProfileView profile = readProfile(studentId);
-            if (profile == null) {
-                throw new NotFoundException("Student not found.");
-            }
-
-            return new ApiResponse(true, "Profile updated successfully.", profile);
-        } catch (DuplicateKeyException e) {
-
-            throw new ValidationException("This email address is already registered.");
-        }
+        Account updated = store.updateAccount(studentId, account -> {
+            requireEmailAvailable(store.snapshot().accounts(), email, account.id());
+            return new Account(account.id(), name, email, account.hash(), bio == null ? account.bio() : bio,
+                    account.picture(), account.pictureType(), account.cover(), account.coverType(), account.coverRemoved(), account.draft());
+        });
+        return new ApiResponse(true, "Profile updated successfully.", profileView(updated));
     }
 
     @PutMapping("/profile/password")
@@ -289,12 +279,10 @@ public class MainServlet {
 
         try {
 
-            database.update(
-                    "UPDATE students SET profile_picture = ?, profile_picture_type = ? WHERE student_id = ?",
-                    picture.getBytes(),
-                    picture.getContentType(),
-                    studentId
-            );
+            byte[] bytes = picture.getBytes();
+            store.updateAccount(studentId, account -> new Account(account.id(), account.name(), account.email(),
+                    account.hash(), account.bio(), bytes, picture.getContentType(), account.cover(), account.coverType(),
+                    account.coverRemoved(), account.draft()));
 
             return new ApiResponse(
                     true,
@@ -318,33 +306,18 @@ public class MainServlet {
 
         String studentId = requireStudentId(request);
 
-        ProfilePicture picture = database.query(
-                "SELECT profile_picture, profile_picture_type FROM students WHERE student_id = ?",
-                rows -> {
-
-                    if (!rows.next()) {
-                        return null;
-                    }
-
-                    return new ProfilePicture(
-                            rows.getBytes("profile_picture"),
-                            rows.getString("profile_picture_type")
-                    );
-                },
-                studentId
-        );
-
-        if (picture == null || picture.image == null) {
+        Account account = store.account(studentId);
+        if (account == null || account.picture() == null) {
             return ResponseEntity.notFound().build();
         }
 
         MediaType mediaType = MediaType.parseMediaType(
-                picture.type == null ? "image/jpeg" : picture.type
+                account.pictureType() == null ? "image/jpeg" : account.pictureType()
         );
 
         return ResponseEntity.ok()
                 .contentType(mediaType)
-                .body(picture.image);
+                .body(account.picture());
     }
 
     // =========================
@@ -357,10 +330,8 @@ public class MainServlet {
 
         String studentId = requireStudentId(request);
 
-        database.update(
-                "UPDATE students SET profile_picture = NULL, profile_picture_type = NULL WHERE student_id = ?",
-                studentId
-        );
+        store.updateAccount(studentId, account -> new Account(account.id(), account.name(), account.email(),
+                account.hash(), account.bio(), null, null, account.cover(), account.coverType(), account.coverRemoved(), account.draft()));
 
         return new ApiResponse(
                 true,
@@ -372,26 +343,19 @@ public class MainServlet {
     @GetMapping("/profile/cover")
     public ResponseEntity<byte[]> getProfileCover(HttpServletRequest request) {
         String studentId = requireStudentId(request);
-        ProfilePicture cover = database.query("""
-                SELECT profile_cover, profile_cover_type
-                FROM students
-                WHERE student_id = ? AND (profile_cover IS NOT NULL OR profile_cover_removed)
-                """, rows -> rows.next()
-                ? new ProfilePicture(rows.getBytes("profile_cover"), rows.getString("profile_cover_type"))
-                : null, studentId);
-
-        if (cover == null) {
+        Account account = store.account(studentId);
+        if (account == null || (account.cover() == null && !account.coverRemoved())) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(CacheControl.noStore()).build();
         }
-        if (cover.image == null) {
+        if (account.cover() == null) {
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         }
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .header("X-Content-Type-Options", "nosniff")
-                .contentType(MediaType.parseMediaType(cover.type))
-                .body(cover.image);
+                .contentType(MediaType.parseMediaType(account.coverType()))
+                .body(account.cover());
     }
 
     @PostMapping(value = "/profile/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -408,11 +372,8 @@ public class MainServlet {
                 throw new ValidationException("Choose a JPEG, PNG, or WebP image.");
             }
 
-            database.update("""
-                    UPDATE students
-                    SET profile_cover = ?, profile_cover_type = ?, profile_cover_removed = FALSE
-                    WHERE student_id = ?
-                    """, image, type, studentId);
+            store.updateAccount(studentId, account -> new Account(account.id(), account.name(), account.email(),
+                    account.hash(), account.bio(), account.picture(), account.pictureType(), image, type, false, account.draft()));
             return new ApiResponse(true, "Cover updated.", null);
         } catch (IOException error) {
             throw new StorageException("Could not read the cover image.", error);
@@ -435,11 +396,8 @@ public class MainServlet {
     @DeleteMapping("/profile/cover")
     public ApiResponse removeProfileCover(HttpServletRequest request) {
         String studentId = requireStudentId(request);
-        database.update("""
-                UPDATE students
-                SET profile_cover = NULL, profile_cover_type = NULL, profile_cover_removed = TRUE
-                WHERE student_id = ?
-                """, studentId);
+        store.updateAccount(studentId, account -> new Account(account.id(), account.name(), account.email(),
+                account.hash(), account.bio(), account.picture(), account.pictureType(), null, null, true, account.draft()));
         return new ApiResponse(true, "Cover removed.", null);
     }
 
@@ -452,14 +410,22 @@ public class MainServlet {
 
         String studentId = requireStudentId(request);
 
-        int deleted = database.update(
-                "DELETE FROM students WHERE student_id = ?",
-                studentId
-        );
-
-        if (deleted == 0) {
-            throw new NotFoundException("Account not found.");
-        }
+        store.update(state -> {
+            int index = accountIndex(state.accounts(), studentId);
+            if (index < 0) throw new NotFoundException("Account not found.");
+            Speech[] speeches = new Speech[state.speeches().length];
+            int speechCount = 0;
+            for (Speech speech : state.speeches()) {
+                if (!speech.studentId().equals(studentId)) speeches[speechCount++] = speech;
+            }
+            Interview[] interviews = new Interview[state.interviews().length];
+            int interviewCount = 0;
+            for (Interview interview : state.interviews()) {
+                if (!interview.studentId().equals(studentId)) interviews[interviewCount++] = interview;
+            }
+            return new Snapshot(remove(state.accounts(), index), Arrays.copyOf(speeches, speechCount),
+                    Arrays.copyOf(interviews, interviewCount), state.nextSpeech(), state.nextInterview());
+        });
 
         HttpSession session = request.getSession(false);
 
@@ -535,175 +501,106 @@ public class MainServlet {
 
         JsonNode review = (JsonNode) result.data;
 
-        try {
+        Snapshot updated = store.update(state -> {
+            if (accountIndex(state.accounts(), studentId) < 0) throw new NotFoundException("Student not found.");
+            if (findSpeech(state.speeches(), studentId, type, recordingHash) >= 0) return state;
+            Speech practice = new Speech(state.nextSpeech(), studentId, type, SpeechAnalysis.audioFormat(audio),
+                    durationSeconds, number(review.path("confidencePercent")), number(review.path("paceWpm")),
+                    (double) review.path("score").asInt(), recordingHash, LocalDateTime.now(reportingZone).withNano(0),
+                    recording, review.path("feedback").textValue());
+            return new Snapshot(state.accounts(), append(state.speeches(), practice), state.interviews(),
+                    Math.incrementExact(state.nextSpeech()), state.nextInterview());
+        });
 
-            database.update("""
-                    INSERT INTO speech_practices (student_id, `type`, audio_format, duration_seconds,
-                        confidence_percent, pace_wpm, overall_score, recording_hash, created_at, recording, ai_feedback)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    studentId,
-                    type,
-                    SpeechAnalysis.audioFormat(audio),
-                    durationSeconds,
-                    review.path("confidencePercent").numberValue(),
-                    review.path("paceWpm").numberValue(),
-                    review.path("score").asInt(),
-                    recordingHash,
-                    LocalDateTime.now(reportingZone),
-                    recording,
-                    review.path("feedback").textValue()
-            );
-
-        } catch (DuplicateKeyException duplicate) {
-
-            saved = savedSpeechPractice(
-                    studentId,
-                    type,
-                    recordingHash,
-                    delivery
-            );
-
-            if (saved == null) {
-                throw duplicate;
-            }
-
-            return saved;
+        int index = findSpeech(updated.speeches(), studentId, type, recordingHash);
+        if (updated.speeches()[index].recording() != recording) {
+            saved = savedSpeechPractice(studentId, type, recordingHash, delivery);
+            if (saved != null) return saved;
+            throw new NotFoundException("Practice not found.");
         }
-
         return new ApiResponse(true, "Practice saved.", result.data);
     }
 
-    private ApiResponse savedSpeechPractice(
-            String studentId,
-            String type,
-            String recordingHash,
-            SpeechDelivery delivery) {
+    private static Double number(JsonNode value) {
+        return value.isNumber() ? value.doubleValue() : null;
+    }
 
-        SavedSpeechPractice metrics = database.query("""
-                SELECT overall_score, confidence_percent, pace_wpm, ai_feedback FROM speech_practices
-                WHERE student_id = ? AND `type` = ? AND recording_hash = ?
-                """,
-                rows -> {
-
-                    if (!rows.next()) {
-                        return null;
-                    }
-
-                    return new SavedSpeechPractice(rows.getBigDecimal("overall_score"),
-                            rows.getBigDecimal("confidence_percent"), rows.getBigDecimal("pace_wpm"),
-                            SpeechAnalysis.speechFeedbackParagraph(rows.getString("ai_feedback")));
-                },
-                studentId,
-                type,
-                recordingHash
-        );
-
-        if (metrics == null) {
-            return null;
-        }
-
-        Number savedConfidence = metrics.confidencePercent;
-
-        Double confidence = delivery == null
-                ? null
-                : delivery.confidencePercent();
-
-        if (confidence != null
-                && (savedConfidence == null || delivery.vocalStabilityFallback())) {
-
-            if (savedConfidence == null
-                    || savedConfidence.doubleValue() != confidence) {
-
-                int updated = database.update("""
-                        UPDATE speech_practices SET confidence_percent = ?
-                        WHERE student_id = ? AND `type` = ? AND recording_hash = ?
-                          AND (confidence_percent = ? OR (confidence_percent IS NULL AND ? IS NULL))
-                        """,
-                        confidence,
-                        studentId,
-                        type,
-                        recordingHash,
-                        savedConfidence,
-                        savedConfidence
-                );
-
-                if (updated == 0) {
-                    return savedSpeechPractice(
-                            studentId,
-                            type,
-                            recordingHash,
-                            null
-                    );
-                }
+    private static int findSpeech(Speech[] speeches, String studentId, String type, String hash) {
+        for (int i = 0; i < speeches.length; i++) {
+            Speech speech = speeches[i];
+            if (speech.studentId().equals(studentId) && speech.type().equals(type) && hash.equals(speech.hash())) {
+                return i;
             }
+        }
+        return -1;
+    }
 
-            metrics.confidencePercent = confidence;
+    private ApiResponse savedSpeechPractice(String studentId, String type, String hash, SpeechDelivery delivery) {
+        Snapshot updated = store.update(state -> {
+            int index = findSpeech(state.speeches(), studentId, type, hash);
+            if (index < 0) return state;
+            Speech previous = state.speeches()[index];
+            Double confidence = delivery == null ? null : delivery.confidencePercent();
+            if (confidence == null || (previous.confidence() != null && !delivery.vocalStabilityFallback())) {
+                confidence = previous.confidence();
+            }
+            LocalDateTime now = LocalDateTime.now(reportingZone).withNano(0);
+            LocalDateTime date = now.isAfter(previous.date()) ? now : previous.date();
+            Speech[] records = state.speeches().clone();
+            records[index] = previous.withActivity(date, confidence);
+            return new Snapshot(state.accounts(), records, state.interviews(), state.nextSpeech(), state.nextInterview());
+        });
+        int index = findSpeech(updated.speeches(), studentId, type, hash);
+        if (index < 0) return null;
+        Speech speech = updated.speeches()[index];
+        SavedSpeechPractice metrics = new SavedSpeechPractice(speech.score(), speech.confidence(), speech.pace(),
+                SpeechAnalysis.speechFeedbackParagraph(speech.feedback()));
+        if (delivery != null && delivery.confidencePercent() != null
+                && delivery.confidencePercent().equals(speech.confidence())) {
             metrics.delivery = delivery;
         }
+        return new ApiResponse(true, "Practice already saved.", metrics);
+    }
 
-        database.update("""
-                UPDATE speech_practices SET created_at = GREATEST(created_at, ?)
-                WHERE student_id = ? AND `type` = ? AND recording_hash = ?
-                """,
-                LocalDateTime.now(reportingZone),
-                studentId,
-                type,
-                recordingHash
-        );
-
-        return new ApiResponse(
-                true,
-                "Practice already saved.",
-                metrics
-        );
+    private Speech speechPractice(String studentId, int practiceId) {
+        for (Speech speech : store.snapshot().speeches()) {
+            if (speech.id() == practiceId && speech.studentId().equals(studentId)) return speech;
+        }
+        return null;
     }
 
     @GetMapping("/speech/feedback")
     public ResponseEntity<ApiResponse> speechFeedback(@RequestParam int practiceId, HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        SpeechFeedback feedback = database.query("""
-                SELECT ai_feedback FROM speech_practices WHERE practice_id = ? AND student_id = ?
-                """, row -> row.next() ? new SpeechFeedback(row.getString("ai_feedback")) : null,
-                practiceId, studentId);
-        if (feedback == null) return ResponseEntity.notFound().build();
-
+        Speech speech = speechPractice(requireStudentId(request), practiceId);
+        if (speech == null) return ResponseEntity.notFound().build();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore().cachePrivate())
-                .body(new ApiResponse(true, "Speech feedback loaded.", feedback));
+                .body(new ApiResponse(true, "Speech feedback loaded.", new SpeechFeedback(speech.feedback())));
     }
 
     public record SpeechFeedback(String feedback) {}
 
     @GetMapping("/speech/recording")
     public ResponseEntity<Resource> speechRecording(@RequestParam int practiceId, HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        return database.query("""
-                SELECT audio_format, recording FROM speech_practices
-                WHERE practice_id = ? AND student_id = ? AND recording IS NOT NULL
-                """, row -> {
-            if (!row.next()) return ResponseEntity.notFound().build();
-
-            String format = row.getString("audio_format");
-            String contentType = switch (format == null ? "" : format) {
-                case "wav" -> "audio/wav";
-                case "mp3", "mpeg", "mpga" -> "audio/mpeg";
-                case "mp4", "m4a" -> "audio/mp4";
-                case "ogg" -> "audio/ogg";
-                case "flac" -> "audio/flac";
-                case "webm" -> "audio/webm";
-                default -> null;
-            };
-            if (contentType == null) return ResponseEntity.notFound().build();
-
-            byte[] recording = row.getBytes("recording");
-            if (recording.length == 0) return ResponseEntity.notFound().build();
-            return ResponseEntity.ok()
-                    .cacheControl(CacheControl.noStore().cachePrivate())
-                    .contentType(MediaType.parseMediaType(contentType))
-                    .header("X-Content-Type-Options", "nosniff")
-                    .body(new ByteArrayResource(recording));
-        }, practiceId, studentId);
+        Speech speech = speechPractice(requireStudentId(request), practiceId);
+        if (speech == null || speech.recording() == null || speech.recording().length == 0 || speech.format() == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String contentType = switch (speech.format()) {
+            case "wav" -> "audio/wav";
+            case "mp3", "mpeg", "mpga" -> "audio/mpeg";
+            case "mp4", "m4a" -> "audio/mp4";
+            case "ogg" -> "audio/ogg";
+            case "flac" -> "audio/flac";
+            case "webm" -> "audio/webm";
+            default -> null;
+        };
+        if (contentType == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .contentType(MediaType.parseMediaType(contentType))
+                .header("X-Content-Type-Options", "nosniff")
+                .body(new ByteArrayResource(speech.recording()));
     }
 
     // =========================
@@ -742,32 +639,8 @@ public class MainServlet {
         }
     }
 
-    private static DailyPractice[] grow(DailyPractice[] source) {
-        DailyPractice[] resized = new DailyPractice[source.length * 2];
-        for (int i = 0; i < source.length; i++) resized[i] = source[i];
-        return resized;
-    }
-
-    private static DailyPractice[] trim(DailyPractice[] source, int count) {
-        DailyPractice[] result = new DailyPractice[count];
-        for (int i = 0; i < count; i++) result[i] = source[i];
-        return result;
-    }
-
-    private static PracticeActivity[] grow(PracticeActivity[] source) {
-        PracticeActivity[] resized = new PracticeActivity[source.length * 2];
-        for (int i = 0; i < source.length; i++) resized[i] = source[i];
-        return resized;
-    }
-
-    private static PracticeActivity[] trim(PracticeActivity[] source, int count) {
-        PracticeActivity[] result = new PracticeActivity[count];
-        for (int i = 0; i < count; i++) result[i] = source[i];
-        return result;
-    }
-
     // =========================
-    // INTERVIEW CATEGORIES
+    // INTERVIEW QUESTIONS
     // =========================
 
     @GetMapping("/categories")
@@ -845,36 +718,10 @@ public class MainServlet {
         InterviewManager.SessionStats stats =
                 interviewManager.getSessionStats(studentId, today);
 
-        SpeechPracticeStats speech = database.queryForObject("""
-                SELECT COUNT(*) AS practice_count,
-                    COUNT(CASE WHEN created_at >= current_start AND created_at < next_day THEN 1 END) AS current_count,
-                    COUNT(CASE WHEN created_at >= previous_start AND created_at < current_start THEN 1 END) AS previous_count,
-                    AVG(CASE WHEN score BETWEEN 0 AND 100 THEN score END) AS average_score,
-                    AVG(CASE WHEN created_at >= current_start AND created_at < next_day
-                        AND score BETWEEN 0 AND 100 THEN score END) AS current_average,
-                    AVG(CASE WHEN created_at >= previous_start AND created_at < current_start
-                        AND score BETWEEN 0 AND 100 THEN score END) AS previous_average
-                FROM (
-                    SELECT created_at, overall_score AS score FROM speech_practices WHERE student_id = ?
-                ) AS reviewed_practices
-                CROSS JOIN (
-                    SELECT CAST(? AS DATETIME) AS previous_start, CAST(? AS DATETIME) AS current_start,
-                           CAST(? AS DATETIME) AS next_day
-                ) AS reporting_window
-                """,
-                (row, index) -> new SpeechPracticeStats(
-                        row.getInt("practice_count"),
-                        row.getInt("current_count"),
-                        row.getInt("previous_count"),
-                        row.getObject("average_score", Double.class),
-                        row.getObject("current_average", Double.class),
-                        row.getObject("previous_average", Double.class)
-                ),
-                studentId,
-                today.minusDays(13).toString(),
-                today.minusDays(6).toString(),
-                today.plusDays(1).toString()
-        );
+        var speech = new PracticeStatistics.Periods(today);
+        for (Speech practice : store.snapshot().speeches()) {
+            if (practice.studentId().equals(studentId)) speech.add(practice.date().toLocalDate(), practice.score());
+        }
 
         DashboardView view = new DashboardView(
                 student.getName(),
@@ -882,17 +729,17 @@ public class MainServlet {
                 stats.averageScore()
         );
 
-        view.speechPractices = speech.count();
-        view.speechAverage = speech.average();
+        view.speechPractices = speech.all.count();
+        view.speechAverage = speech.all.average();
 
         view.speechPracticeChange = percentChange(
-                (double) speech.currentCount(),
-                (double) speech.previousCount()
+                (double) speech.current.count(),
+                (double) speech.previous.count()
         );
 
         view.speechAverageChange = percentChange(
-                speech.currentAverage(),
-                speech.previousAverage()
+                speech.current.average(),
+                speech.previous.average()
         );
 
         view.interviewCountChange = percentChange(
@@ -926,66 +773,41 @@ public class MainServlet {
         LocalDate from = weekStart.minusWeeks(1);
         LocalDate until = today.plusDays(1);
 
-        DailyPractice[] activity = database.query("""
-                SELECT practice_date,
-                    COUNT(CASE WHEN kind = 'speech' THEN 1 END) AS speech_count,
-                    COUNT(CASE WHEN kind = 'interview' THEN 1 END) AS interview_count,
-                    ROUND(AVG(CASE WHEN kind = 'speech' AND score BETWEEN 0 AND 100
-                        THEN score END), 1) AS speech_score,
-                    ROUND(AVG(CASE WHEN kind = 'interview' AND score BETWEEN 0 AND 100
-                        THEN score END), 1) AS interview_score
-                FROM (
-                    SELECT DATE(created_at) AS practice_date, 'speech' AS kind, overall_score AS score
-                    FROM speech_practices
-                    WHERE student_id = ? AND created_at >= ? AND created_at < ?
-                    UNION ALL
-                    SELECT DATE(completed_at), 'interview', total_score
-                    FROM interview_sessions
-                    WHERE student_id = ? AND status = 'Completed'
-                      AND completed_at >= ? AND completed_at < ?
-                ) AS practice_activity
-                WHERE practice_date IS NOT NULL
-                GROUP BY practice_date
-                ORDER BY practice_date
-                """,
-                rows -> {
-                    DailyPractice[] values = new DailyPractice[16];
-                    int count = 0;
-                    while (rows.next()) {
-                        if (count == values.length) values = grow(values);
-                        values[count++] = new DailyPractice(rows.getString("practice_date"),
-                                rows.getInt("speech_count"), rows.getInt("interview_count"),
-                                rows.getObject("speech_score", Double.class),
-                                rows.getObject("interview_score", Double.class));
-                    }
-                    return trim(values, count);
-                },
-                studentId, from.toString(), until.toString(),
-                studentId, from.toString(), until.toString()
-        );
-
-        PracticeCountDay[] practiceCounts = new PracticeCountDay[activity.length];
-        PerformanceDay[] scoredDays = new PerformanceDay[activity.length];
+        Snapshot snapshot = store.snapshot();
+        int days = (int) java.time.temporal.ChronoUnit.DAYS.between(from, until);
+        PracticeCountDay[] practiceCounts = new PracticeCountDay[days];
+        PerformanceDay[] scoredDays = new PerformanceDay[days];
+        int dayCount = 0;
         int scoredCount = 0;
-        for (int i = 0; i < activity.length; i++) {
-            DailyPractice day = activity[i];
-            practiceCounts[i] = new PracticeCountDay(day.date(), day.speechCount(), day.interviewCount());
-            if (day.speechScore() != null || day.interviewScore() != null) {
-                scoredDays[scoredCount++] = new PerformanceDay(day.date(), day.speechScore(), day.interviewScore());
+        for (LocalDate date = from; date.isBefore(until); date = date.plusDays(1)) {
+            var speeches = new PracticeStatistics();
+            var interviews = new PracticeStatistics();
+            for (Speech practice : snapshot.speeches()) {
+                if (practice.studentId().equals(studentId) && practice.date().toLocalDate().equals(date)) {
+                    speeches.add(practice.score());
+                }
+            }
+            for (Interview practice : snapshot.interviews()) {
+                if (practice.studentId().equals(studentId) && "Completed".equals(practice.status())
+                        && practice.date().toLocalDate().equals(date)) interviews.add(practice.score());
+            }
+            if (speeches.count() + interviews.count() > 0) {
+                practiceCounts[dayCount++] = new PracticeCountDay(date.toString(), speeches.count(), interviews.count());
+            }
+            if (speeches.average() != null || interviews.average() != null) {
+                scoredDays[scoredCount++] = new PerformanceDay(date.toString(),
+                        roundScore(speeches.average()), roundScore(interviews.average()));
             }
         }
-        PerformanceDay[] compactScoredDays = new PerformanceDay[scoredCount];
-        for (int i = 0; i < scoredCount; i++) compactScoredDays[i] = scoredDays[i];
-        scoredDays = compactScoredDays;
 
         return new ApiResponse(
                 true,
                 "Performance loaded.",
                 new PerformanceView(
                         weekStart.toString(),
-                        scoredDays,
+                        Arrays.copyOf(scoredDays, scoredCount),
                         today.toString(),
-                        practiceCounts
+                        Arrays.copyOf(practiceCounts, dayCount)
                 )
         );
     }
@@ -1006,20 +828,9 @@ public class MainServlet {
             int speechCount,
             int interviewCount) {}
 
-    private record DailyPractice(
-            String date,
-            int speechCount,
-            int interviewCount,
-            Double speechScore,
-            Double interviewScore) {}
-
-    private record SpeechPracticeStats(
-            int count,
-            int currentCount,
-            int previousCount,
-            Double average,
-            Double currentAverage,
-            Double previousAverage) {}
+    private static Double roundScore(Double value) {
+        return value == null ? null : Math.round(value * 10) / 10.0;
+    }
 
     private static Double percentChange(
             Double current,
@@ -1035,6 +846,43 @@ public class MainServlet {
     // =========================
     // SUBMIT INTERVIEW
     // =========================
+
+    @GetMapping("/interview/draft")
+    public ApiResponse interviewDraft(HttpServletRequest request) {
+        Account account = store.account(requireStudentId(request));
+        if (account == null) throw new NotFoundException("Student not found.");
+        return new ApiResponse(true, "Draft loaded.", account.draft());
+    }
+
+    @PutMapping("/interview/draft")
+    public ApiResponse saveInterviewDraft(@RequestBody Draft draft, HttpServletRequest request) {
+        String student = requireStudentId(request);
+        DraftInterview interview = draft.interview();
+        if (interview == null || !interviewManager.isValidCategory(interview.category())
+                || !isValidDifficulty(interview.difficulty()) || interview.questions() == null
+                || interview.questions().length != 5 || draft.answers() == null || draft.answers().length != 5
+                || draft.questionIndex() < 0 || draft.questionIndex() >= 5
+                || (draft.followUpsAsked() != null && draft.followUpsAsked().length != 5)
+                || (draft.elapsedMs() != null && (!Double.isFinite(draft.elapsedMs()) || draft.elapsedMs() < 0))) {
+            throw new ValidationException("Invalid interview draft.");
+        }
+        for (int i = 0; i < interview.questions().length; i++) {
+            String question = interview.questions()[i];
+            String answer = draft.answers()[i];
+            if (question == null || question.isBlank() || question.length() > 4000
+                    || answer == null || answer.length() > 4000) {
+                throw new ValidationException("Invalid interview draft.");
+            }
+        }
+        store.updateAccount(student, account -> account.withDraft(draft));
+        return new ApiResponse(true, "Draft saved.", null);
+    }
+
+    @DeleteMapping("/interview/draft")
+    public ApiResponse deleteInterviewDraft(HttpServletRequest request) {
+        store.updateAccount(requireStudentId(request), account -> account.withDraft(null));
+        return new ApiResponse(true, "Draft removed.", null);
+    }
 
     @PostMapping("/submit")
     public ApiResponse submit(
@@ -1168,78 +1016,33 @@ public class MainServlet {
 
         String studentId = requireStudentId(request);
 
-        String query = """
-                SELECT id, kind, practice_type, activity_date, status,
-                    CASE WHEN status = 'Completed' AND raw_score BETWEEN 0 AND 100 THEN raw_score END AS score,
-                    confidence_percent, pace_wpm, duration_seconds, audio_format, has_recording, difficulty, review_scores
-                FROM (
-                    SELECT practice_id AS id, 'speech' AS kind, `type` AS practice_type,
-                        CAST(created_at AS CHAR(19) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS activity_date,
-                        'Completed' AS status, overall_score AS raw_score,
-                        confidence_percent, pace_wpm, duration_seconds, audio_format,
-                        recording IS NOT NULL AND audio_format IS NOT NULL AS has_recording,
-                        NULL AS difficulty, NULL AS review_scores
-                    FROM speech_practices WHERE student_id = ?
-                    UNION ALL
-                    SELECT session_id, 'interview', category, completed_at, status, total_score,
-                        NULL, NULL, NULL, NULL, FALSE, difficulty, scores
-                    FROM interview_sessions WHERE student_id = ?
-                ) AS practice_activity
-                """;
-
-        if (recent) {
-            query += "WHERE status = 'Completed' ";
+        Snapshot state = store.snapshot();
+        PracticeActivity[] entries = new PracticeActivity[state.speeches().length + state.interviews().length];
+        int count = 0;
+        for (Speech speech : state.speeches()) {
+            if (!speech.studentId().equals(studentId)) continue;
+            entries[count++] = new PracticeActivity(speech.id(), "speech", speech.type(),
+                    speech.date().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")), "Completed",
+                    PracticeStatistics.valid(speech.score()) ? speech.score() : null, speech.confidence(), speech.pace(),
+                    speech.duration(), speech.format(), speech.recording() != null && speech.format() != null,
+                    null, null, false, false);
         }
-
-        query += "ORDER BY activity_date DESC, kind, id DESC";
-
-        if (recent) {
-            query += " LIMIT 3";
+        for (Interview interview : state.interviews()) {
+            boolean completed = "Completed".equals(interview.status());
+            if (!interview.studentId().equals(studentId) || (recent && !completed)) continue;
+            JsonNode review = interview.review();
+            entries[count++] = new PracticeActivity(interview.id(), "interview", interview.category(),
+                    interview.date().format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")), interview.status(),
+                    completed && PracticeStatistics.valid(interview.score()) ? interview.score() : null,
+                    null, null, null, null, false, interview.difficulty(),
+                    review.isArray() ? review : review.path("scores"), review.isObject(),
+                    "interview-skills".equals(review.path("comparison").path("rubric").asText())
+                            || review.path("comparison").path("benchmarkScores").isArray());
         }
-
-        PracticeActivity[] entries = database.query(
-                query,
-                rows -> {
-                    PracticeActivity[] values = new PracticeActivity[16];
-                    int count = 0;
-                    while (rows.next()) {
-                        if (count == values.length) values = grow(values);
-                        JsonNode review = readActivityReview(rows.getString("review_scores"));
-                        values[count++] = new PracticeActivity(
-                                rows.getInt("id"),
-                                rows.getString("kind"),
-                                rows.getString("practice_type"),
-                                rows.getString("activity_date"),
-                                rows.getString("status"),
-                                rows.getObject("score", Double.class),
-                                rows.getObject("confidence_percent", Double.class),
-                                rows.getObject("pace_wpm", Double.class),
-                                rows.getObject("duration_seconds", Double.class),
-                                rows.getString("audio_format"),
-                                rows.getBoolean("has_recording"),
-                                rows.getString("difficulty"),
-                                review == null ? null : review.isArray() ? review : review.path("scores"),
-                                review != null && review.isObject(),
-                                review != null && ("interview-skills".equals(review.path("comparison").path("rubric").asText())
-                                        || review.path("comparison").path("benchmarkScores").isArray())
-                        );
-                    }
-                    return trim(values, count);
-                },
-                studentId,
-                studentId
-        );
-
-        return new ApiResponse(true, "Activity loaded.", entries);
-    }
-
-    private JsonNode readActivityReview(String storedReview) {
-        if (storedReview == null) return null;
-        try {
-            return json.readTree(storedReview);
-        } catch (JsonProcessingException invalidReview) {
-            return null;
-        }
+        Arrays.sort(entries, 0, count, Comparator.comparing(PracticeActivity::date).reversed()
+                .thenComparing(PracticeActivity::kind)
+                .thenComparing(Comparator.comparingInt(PracticeActivity::id).reversed()));
+        return new ApiResponse(true, "Activity loaded.", Arrays.copyOf(entries, recent ? Math.min(count, 3) : count));
     }
 
     @PutMapping("/activity/{kind}/{id}")
@@ -1260,24 +1063,7 @@ public class MainServlet {
             throw new ValidationException("Enter a valid practice date and time.");
         }
 
-        int changed = switch (kind) {
-            case "speech" -> database.update(
-                    "UPDATE speech_practices SET created_at = ? "
-                            + "WHERE practice_id = ? AND student_id = ?",
-                    date, id, studentId
-            );
-            case "interview" -> database.update(
-                    "UPDATE interview_sessions SET completed_at = ? "
-                            + "WHERE session_id = ? AND student_id = ?",
-                    date.format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")),
-                    id, studentId
-            );
-            default -> 0;
-        };
-
-        if (changed == 0) {
-            throw new NotFoundException("Practice not found.");
-        }
+        store.update(state -> changeActivity(state, studentId, kind, id, date));
         return new ApiResponse(true, "Practice updated.", null);
     }
 
@@ -1295,27 +1081,32 @@ public class MainServlet {
 
         String studentId = requireStudentId(request);
 
-        int deleted = switch (kind) {
-
-            case "speech" -> database.update(
-                    "DELETE FROM speech_practices WHERE practice_id = ? AND student_id = ?",
-                    id,
-                    studentId
-            );
-
-            case "interview" -> database.update(
-                    "DELETE FROM interview_sessions WHERE session_id = ? AND student_id = ?",
-                    id,
-                    studentId
-            );
-
-            default -> 0;
-        };
-
-        if (deleted == 0) {
-            throw new NotFoundException("Practice not found.");
-        }
+        store.update(state -> changeActivity(state, studentId, kind, id, null));
         return new ApiResponse(true, "Practice deleted.", null);
+    }
+
+    private static Snapshot changeActivity(Snapshot state, String student, String kind, int id, LocalDateTime date) {
+        if ("speech".equals(kind)) {
+            Speech[] records = state.speeches();
+            for (int i = 0; i < records.length; i++) {
+                Speech practice = records[i];
+                if (practice.id() != id || !practice.studentId().equals(student)) continue;
+                Speech[] changed = date == null ? remove(records, i) : records.clone();
+                if (date != null) changed[i] = practice.withActivity(date.withNano(0), practice.confidence());
+                return new Snapshot(state.accounts(), changed, state.interviews(), state.nextSpeech(), state.nextInterview());
+            }
+        }
+        if ("interview".equals(kind)) {
+            Interview[] records = state.interviews();
+            for (int i = 0; i < records.length; i++) {
+                Interview practice = records[i];
+                if (practice.id() != id || !practice.studentId().equals(student)) continue;
+                Interview[] changed = date == null ? remove(records, i) : records.clone();
+                if (date != null) changed[i] = practice.withDate(date.withSecond(0).withNano(0));
+                return new Snapshot(state.accounts(), state.speeches(), changed, state.nextSpeech(), state.nextInterview());
+            }
+        }
+        throw new NotFoundException("Practice not found.");
     }
 
     public record PracticeActivity(
@@ -1523,14 +1314,5 @@ public class MainServlet {
     }
 
     // Profile picture data class
-    public static class ProfilePicture {
 
-        public byte[] image;
-        public String type;
-
-        public ProfilePicture(byte[] image, String type) {
-            this.image = image;
-            this.type = type;
-        }
-    }
 }

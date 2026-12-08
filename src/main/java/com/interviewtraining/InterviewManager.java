@@ -3,29 +3,21 @@ package com.interviewtraining;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
+import java.util.Arrays;
+import static com.interviewtraining.TextStore.*;
 import org.springframework.stereotype.Service;
 
 @Service
 public class InterviewManager {
-    private static final String SESSION_SELECT = """
-            SELECT session_id, student_id, category, scores, total_score, completed_at,
-                   difficulty, status
-            FROM interview_sessions
-            """;
-    private final JdbcTemplate database;
+    private final TextStore store;
     private final ObjectMapper json;
     private final Evaluation evaluation = new Evaluation();
     private final FeedbackGenerator feedbackGenerator = new FeedbackGenerator();
 
-    public InterviewManager(JdbcTemplate database, ObjectMapper json) {
-        this.database = database;
+    public InterviewManager(TextStore store, ObjectMapper json) {
+        this.store = store;
         this.json = json;
     }
 
@@ -88,103 +80,63 @@ public class InterviewManager {
 
     public InterviewSession saveSession(String studentId, String category, String difficulty,
                                         JsonNode review, LocalDateTime completedAt) {
-        InterviewSession session = new InterviewSession(0, studentId, category, completedAt);
         double[] scores = json.convertValue(review.path("scores"), double[].class);
         double total = evaluation.calculateTotalScore(scores);
-        session.setScores(scores);
-        session.setTotalScore(total);
-        session.setDifficulty(difficulty);
-        applyAiFeedback(session, review);
-
-        GeneratedKeyHolder key = new GeneratedKeyHolder();
-        database.update(connection -> {
-            var statement = connection.prepareStatement("""
-                    INSERT INTO interview_sessions
-                        (student_id, category, difficulty, status, scores, total_score, completed_at)
-                    VALUES (?, ?, ?, 'Completed', ?, ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS);
-            statement.setString(1, studentId);
-            statement.setString(2, category);
-            statement.setString(3, difficulty);
-            statement.setString(4, review.toString());
-            statement.setDouble(5, total);
-            statement.setString(6, session.getDate());
-            return statement;
-        }, key);
-        if (key.getKey() == null) {
-            throw new StorageException("The database did not return an interview session ID.");
-        }
-        session.setSessionId(key.getKey().intValue());
-        return session;
+        TextStore.Snapshot saved = store.update(state -> {
+            int owner = accountIndex(state.accounts(), studentId);
+            if (owner < 0) throw new NotFoundException("Student not found.");
+            Account[] accounts = state.accounts().clone();
+            accounts[owner] = accounts[owner].withDraft(null);
+            Interview interview = new Interview(state.nextInterview(), studentId, category, difficulty,
+                    "Completed", review.deepCopy(), total, completedAt.withSecond(0).withNano(0));
+            return new Snapshot(accounts, state.speeches(), append(state.interviews(), interview),
+                    state.nextSpeech(), Math.incrementExact(state.nextInterview()));
+        });
+        return readSession(saved.interviews()[saved.interviews().length - 1]);
     }
 
     public InterviewSession[] getSessionsForStudent(String studentId) {
-        return database.query(SESSION_SELECT + "WHERE student_id = ? ORDER BY session_id",
-                rows -> {
-                    InterviewSession[] sessions = new InterviewSession[8];
-                    int count = 0;
-                    while (rows.next()) {
-                        if (count == sessions.length) sessions = grow(sessions);
-                        sessions[count++] = readSession(rows);
-                    }
-                    return trim(sessions, count);
-                }, studentId);
-    }
-
-    private static InterviewSession[] grow(InterviewSession[] source) {
-        InterviewSession[] resized = new InterviewSession[source.length * 2];
-        for (int i = 0; i < source.length; i++) resized[i] = source[i];
-        return resized;
-    }
-
-    private static InterviewSession[] trim(InterviewSession[] source, int count) {
-        InterviewSession[] result = new InterviewSession[count];
-        for (int i = 0; i < count; i++) result[i] = source[i];
-        return result;
+        Interview[] records = store.snapshot().interviews();
+        InterviewSession[] sessions = new InterviewSession[records.length];
+        int count = 0;
+        for (Interview record : records) {
+            if (record.studentId().equals(studentId)) sessions[count++] = readSession(record);
+        }
+        return Arrays.copyOf(sessions, count);
     }
 
     public SessionStats getSessionStats(String studentId, LocalDate today) {
-        String previousStart = today.minusDays(13).toString();
-        String currentStart = today.minusDays(6).toString();
-        String nextDay = today.plusDays(1).toString();
-        return database.queryForObject("""
-                SELECT COUNT(*) AS session_count,
-                    AVG(CASE WHEN total_score BETWEEN 0 AND 100 THEN total_score END) AS average_score,
-                    COUNT(CASE WHEN completed_at >= ? AND completed_at < ? THEN 1 END) AS current_count,
-                    COUNT(CASE WHEN completed_at >= ? AND completed_at < ? THEN 1 END) AS previous_count,
-                    AVG(CASE WHEN completed_at >= ? AND completed_at < ?
-                        AND total_score BETWEEN 0 AND 100 THEN total_score END) AS current_average,
-                    AVG(CASE WHEN completed_at >= ? AND completed_at < ?
-                        AND total_score BETWEEN 0 AND 100 THEN total_score END) AS previous_average
-                FROM interview_sessions WHERE student_id = ? AND status = 'Completed'
-                """, (row, index) -> new SessionStats(row.getInt("session_count"), row.getObject("average_score", Double.class),
-                row.getInt("current_count"), row.getInt("previous_count"),
-                row.getObject("current_average", Double.class), row.getObject("previous_average", Double.class)),
-                currentStart, nextDay, previousStart, currentStart, currentStart, nextDay, previousStart, currentStart,
-                studentId);
+        var stats = new PracticeStatistics.Periods(today);
+        for (Interview record : store.snapshot().interviews()) {
+            if (record.studentId().equals(studentId) && "Completed".equals(record.status())) {
+                stats.add(record.date().toLocalDate(), record.score());
+            }
+        }
+        return new SessionStats(stats.all.count(), stats.all.average(), stats.current.count(), stats.previous.count(),
+                stats.current.average(), stats.previous.average());
     }
 
     public InterviewSession findSession(int id, String studentId) {
-        return database.query(SESSION_SELECT + "WHERE session_id = ? AND student_id = ?",
-                rows -> rows.next() ? readSession(rows) : null, id, studentId);
+        for (Interview record : store.snapshot().interviews()) {
+            if (record.id() == id && record.studentId().equals(studentId)) return readSession(record);
+        }
+        return null;
     }
 
-    private InterviewSession readSession(ResultSet row) throws SQLException {
+    private InterviewSession readSession(Interview record) {
+        JsonNode stored = record.review();
         double[] scores;
-        JsonNode stored;
         try {
-            stored = json.readTree(row.getString("scores"));
             scores = json.treeToValue(stored.isArray() ? stored : stored.path("scores"), double[].class);
+            if (scores == null) throw new StorageException("Stored interview results have no scores.");
         } catch (JsonProcessingException error) {
             throw new StorageException("Could not decode stored interview results.", error);
         }
-
-        InterviewSession session = new InterviewSession(row.getInt("session_id"), row.getString("student_id"),
-                row.getString("category"), row.getString("completed_at"));
-        session.setStatus(row.getString("status"));
-        session.setDifficulty(row.getString("difficulty"));
+        InterviewSession session = new InterviewSession(record.id(), record.studentId(), record.category(), record.date());
+        session.setStatus(record.status());
+        session.setDifficulty(record.difficulty());
         session.setScores(scores);
-        session.setTotalScore(row.getDouble("total_score"));
+        session.setTotalScore(record.score());
         if (stored.isArray()) populateFeedback(session);
         else applyAiFeedback(session, stored);
         return session;

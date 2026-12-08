@@ -4,7 +4,7 @@
 
 # Student Mock Interview System (SMIS)
 
-SMIS is a web application for students to practise speaking and prepare for interviews. It uses Spring Boot, Java 17, and MySQL.
+SMIS is a web application for students to practise speaking and prepare for interviews. It uses Spring Boot, Java 17, and text-file storage.
 
 - **Speech Studio** lets students record or upload audio, play it back, and get an AI transcript, score, and feedback.
 - **Interview Game** generates five practice questions based on the selected category and difficulty.
@@ -23,60 +23,35 @@ SMIS is a web application for students to practise speaking and prepare for inte
    mvn -version
    ```
 
-### Step 2. Start MySQL
+### Step 2. Configure AI
 
-1. Install and start Docker with Docker Compose. [Docker Compose installation guide](https://docs.docker.com/compose/install/)
-2. Open the `InterviewTraining` folder that contains `pom.xml` and `compose.yaml`.
-3. Copy `.env.example` to `.env` if you are setting up SMIS for the first time.
+Copy `.env.example` to `.env` if you are setting up SMIS for the first time. Add an `ILMU_API_KEY` or `OPENAI_API_KEY` for transcription, question generation, and coaching feedback. Restart SMIS after changing the key. [ILMU Console](https://console.ilmu.ai/)
 
-   In Bash or WSL, run
+### Step 3. Run SMIS
 
-   ```bash
-   cp .env.example .env
-   ```
+From the folder containing `pom.xml`, run
 
-   In PowerShell, run
+```bash
+mvn spring-boot:run
+```
 
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+Open the login page at [localhost:8080](http://localhost:8080/).
 
-4. In `.env`, set `DB_PASSWORD` for the SMIS database user and a different `SMIS_MYSQL_ROOT_PASSWORD` for the MySQL root account. Keep this file private.
-5. Start MySQL and wait for it to finish initialising.
+### Saved data
 
-   ```bash
-   docker compose up -d
-   docker compose logs mysql
-   ```
+SMIS saves student accounts, profiles, speech practices, and interview drafts and results to `data/smis.txt`. The first UTF-8 line records the file format version, record counts, and next IDs. Each following line holds one JSON record. The app reloads these records into typed arrays on startup. Profile images and speech recordings are encoded as Base64 text, and passwords are stored as salted hashes.
 
-#### Optional MySQL Workbench connection
+Keep the data file private and use the same path on every restart. To choose a different location, set `SMIS_DATA_FILE`. Only one running SMIS instance can open a given data file at a time.
 
-To browse the database, create a **Standard (TCP/IP)** connection using the defaults below. [Download MySQL Workbench](https://dev.mysql.com/downloads/workbench/)
+### Import an existing MySQL database
 
-| Setting | Value |
-| --- | --- |
-| Hostname | `127.0.0.1` |
-| Port | `3307` |
-| Username | `smis_user` |
-| Password | The value of `DB_PASSWORD` in your local `.env` |
-| Default schema | `db_smis` |
+Stop the old SMIS app and leave its MySQL database running. Keep the existing `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `.env`. On the first run, before the target text file exists, run
 
-### Step 3. Configure AI
+```bash
+SMIS_IMPORT_MYSQL=true mvn spring-boot:run
+```
 
-Create an API key and paste it after `ILMU_API_KEY=` in your local `.env`. Speech Studio uses this key for transcription and AI review. Interview Game uses it to generate practice questions and review submitted answers. [ILMU Console](https://console.ilmu.ai/)
-
-If you already use OpenAI, you can set `OPENAI_API_KEY` instead and leave `ILMU_API_KEY` blank. Restart Spring Boot whenever you change the key.
-
-### Step 4. Run SMIS
-
-1. In the `InterviewTraining` folder, run
-
-   ```bash
-   mvn spring-boot:run
-   ```
-
-2. Spring Boot creates the `students`, `speech_practices`, and `interview_sessions` tables on startup.
-3. Open the login page in your browser. [Open SMIS on localhost](http://localhost:8080/)
+The import reads the existing MySQL records and creates the text file. Later starts use that file. If a text file already exists, the import keeps it intact.
 
 ## GitHub Repository
 
@@ -86,7 +61,7 @@ Use the **Code** menu on the SMIS repository to clone it or choose **Download ZI
 
 ### Create a demo student account
 
-A fresh database starts with an empty student list. On the login page, select **Register** and enter your own details or use sample details for local testing.
+A fresh text file starts with an empty student list. On the login page, select **Register** and enter your own details or use sample details for local testing.
 
 | Field | Example |
 | --- | --- |
@@ -100,7 +75,7 @@ After registration, log in using the same **Student ID** and password. SMIS stor
 ## Using SMIS
 
 1. In **Speech Studio**, select **Speech**, **Presentation**, or **Interview**. Record with your microphone or upload an audio file up to 20 MB. Select **Analyse recording** for the transcript, score, and feedback.
-2. In **Interview Game**, select a category and difficulty to load the questions. Select **Start interview** to hear the AI interviewer. Turn on the **Microphone** to answer, then turn it off to receive feedback or a follow-up. After all five answers are transcribed, select **Analyse interview** in the last round. You can use **End interview** to stop and resume from the saved draft. The **Camera** icon controls video independently. Where browser speech recognition is supported, transcript text appears as you speak. Stop recording to get the final transcript. The review shows response playback, a score breakdown by skill, and coaching feedback. Camera recording is available on localhost or HTTPS. Videos stay in the current tab, while submitted text and scores can be reopened from My History.
+2. In **Interview Game**, select a category and difficulty to load the questions. Select **Start interview** to hear the AI interviewer. Turn on the **Microphone** to answer, then turn it off to receive feedback or a follow-up. After all five answers are transcribed, select **Analyse interview** in the last round. You can use **End interview** to stop and resume from the saved draft, including after a restart. The **Camera** icon controls video independently. Where browser speech recognition is supported, transcript text appears as you speak. Stop recording to get the final transcript. The review shows response playback, a score breakdown by skill, and coaching feedback. Camera recording is available on localhost or HTTPS. Videos stay in the current tab, while submitted text and scores can be reopened from My History.
 3. Open **My History** to see saved practice entries, or use the dashboard to track scores and recent activity.
 
 ## Frontend Development

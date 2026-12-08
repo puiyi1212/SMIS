@@ -73,15 +73,29 @@ document.addEventListener("DOMContentLoaded", () => {
     let questionRequest;
     let setupControl;
 
+    let draftWrite = Promise.resolve();
+
+    function queueDraftWrite(options) {
+        draftWrite = draftWrite.then(async () => {
+            const result = await apiRequest("/interview/draft", options);
+            if (!result.success) throw new Error(result.message);
+        }).catch(() => {
+            const status = battle.hidden ? setupStatus : reviewStatus;
+            status.textContent = "Could not sync the interview draft. Refresh or try again when SMIS is available.";
+        });
+    }
+
     function saveDraft() {
-        if (interviewReviewed) return;
+        if (interviewReviewed || !interview) return;
+        const body = JSON.stringify({
+            interview, answers, questionIndex, followUpsAsked, elapsedMs: currentInterviewElapsedMs()
+        });
         try {
-            sessionStorage.setItem(INTERVIEW_DRAFT_KEY, JSON.stringify({
-                interview, answers, questionIndex, followUpsAsked, elapsedMs: currentInterviewElapsedMs()
-            }));
+            sessionStorage.setItem(INTERVIEW_DRAFT_KEY, body);
         } catch {
-            // Keep the current interview usable if the browser blocks storage.
+            // The server can still save the draft if browser storage is unavailable.
         }
+        queueDraftWrite({method: "PUT", body, keepalive: true});
     }
 
     function openDraft(draft) {
@@ -103,13 +117,21 @@ document.addEventListener("DOMContentLoaded", () => {
         renderQuestion();
     }
 
-    function restoreDraft() {
+    async function restoreDraft() {
         let draft;
+        options.disabled = true;
         try {
-            draft = JSON.parse(sessionStorage.getItem(INTERVIEW_DRAFT_KEY));
+            const result = await apiRequest("/interview/draft");
+            if (!result.success) throw new Error(result.message);
+            draft = result.data;
         } catch {
-            clearInterviewDraft();
-            return;
+            try {
+                draft = JSON.parse(sessionStorage.getItem(INTERVIEW_DRAFT_KEY));
+            } catch {
+                clearInterviewDraft();
+            }
+        } finally {
+            options.disabled = false;
         }
         if (!draft) return;
         const storedQuestions = draft.interview?.questions;
@@ -356,6 +378,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function showSetup() {
         leavePractice();
         clearInterviewDraft();
+        queueDraftWrite({method: "DELETE", keepalive: true});
         battle.hidden = true;
         setup.hidden = false;
         setupControl?.focus();
@@ -855,6 +878,7 @@ document.addEventListener("DOMContentLoaded", () => {
     async function submitInterview() {
         reviewStatus.textContent = "Analysing your responses…";
         try {
+            await draftWrite;
             const result = await apiRequest("/submit", {
                 method: "POST",
                 body: JSON.stringify({...interview, answers, durationSeconds: interviewDurationSeconds()})
