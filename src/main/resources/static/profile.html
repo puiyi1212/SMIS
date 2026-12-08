@@ -6,9 +6,9 @@
   <title>My Profile | SMIS</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900;1000&amp;display=swap">
   <link rel="stylesheet" href="css/style.css?v=mobile-nav">
-  <link rel="stylesheet" href="css/profile.css?v=password-width">
+  <link rel="stylesheet" href="css/profile.css?v=password-toggle">
   <script src="js/script.js?v=exception-responses" defer></script>
-  <script src="js/profile-ui.js?v=shared-avatar" defer></script>
+  <script src="js/profile-ui.js?v=password-toggle" defer></script>
   <script src="js/profile-cover.js?v=cover-actions" defer></script>
 </head>
 <body class="workspace-page profile-page">
@@ -171,15 +171,45 @@
               <div class="profile-fields">
                 <div class="profile-field profile-password-current">
                   <label for="currentPassword">Current password</label>
-                  <input id="currentPassword" type="password" autocomplete="current-password" required>
+                  <div class="profile-password-input">
+                    <input id="currentPassword" type="password" autocomplete="current-password" required>
+                    <button type="button" class="profile-password-toggle" aria-controls="currentPassword"
+                            aria-label="Show current password" data-password-label="current password">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+                        <circle cx="12" cy="12" r="2.5"/>
+                        <path class="profile-password-toggle__slash" d="m4 4 16 16"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="profile-field">
                   <label for="newPassword">New password</label>
-                  <input id="newPassword" type="password" autocomplete="new-password" minlength="6" required>
+                  <div class="profile-password-input">
+                    <input id="newPassword" type="password" autocomplete="new-password" minlength="6" required>
+                    <button type="button" class="profile-password-toggle" aria-controls="newPassword"
+                            aria-label="Show new password" data-password-label="new password">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+                        <circle cx="12" cy="12" r="2.5"/>
+                        <path class="profile-password-toggle__slash" d="m4 4 16 16"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="profile-field">
                   <label for="confirmNewPassword">Confirm new password</label>
-                  <input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="6" required>
+                  <div class="profile-password-input">
+                    <input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="6" required>
+                    <button type="button" class="profile-password-toggle" aria-controls="confirmNewPassword"
+                            aria-label="Show password confirmation" data-password-label="password confirmation">
+                      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+                        <circle cx="12" cy="12" r="2.5"/>
+                        <path class="profile-password-toggle__slash" d="m4 4 16 16"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
               <div class="profile-form__actions">

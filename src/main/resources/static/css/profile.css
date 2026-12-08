@@ -481,6 +481,54 @@
     grid-column: 1;
 }
 
+.profile-password-input {
+    position: relative;
+}
+
+.profile-password-input input {
+    padding-inline-end: 46px;
+}
+
+.profile-card .profile-password-toggle {
+    position: absolute;
+    inset: 1px 1px 1px auto;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.profile-card .profile-password-toggle:hover {
+    color: #2465ac;
+}
+
+.profile-password-toggle svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.profile-password-toggle__slash {
+    display: none;
+}
+
+.profile-password-toggle[data-visible] .profile-password-toggle__slash {
+    display: inline;
+}
+
+.profile-password-input input::-ms-reveal {
+    display: none;
+}
+
 .profile-password-form h3 {
     margin: 0 0 10px;
     font-size: .96rem;

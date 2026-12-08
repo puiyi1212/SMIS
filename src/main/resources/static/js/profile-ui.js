@@ -216,6 +216,20 @@
         confirmDeletion.focus();
     });
 
+    for (const toggle of passwordForm.querySelectorAll(".profile-password-toggle")) {
+        const input = document.getElementById(toggle.getAttribute("aria-controls"));
+        const label = toggle.dataset.passwordLabel;
+
+        function setPasswordVisible(visible) {
+            input.type = visible ? "text" : "password";
+            toggle.toggleAttribute("data-visible", visible);
+            toggle.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${label}`);
+        }
+
+        toggle.addEventListener("click", () => setPasswordVisible(input.type === "password"));
+        passwordForm.addEventListener("reset", () => setPasswordVisible(false));
+    }
+
     passwordForm.addEventListener("submit", async event => {
         event.preventDefault();
         if (passwordSubmit.disabled) return;
