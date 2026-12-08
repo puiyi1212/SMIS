@@ -26,6 +26,68 @@
         </div>
       </section>
 
+      <section class="panel session-manager" aria-labelledby="sessionManagerTitle">
+        <div class="history-section-heading">
+          <div><p class="eyebrow">INTERVIEW LIBRARY</p><h2 id="sessionManagerTitle">Interview sessions</h2></div>
+        </div>
+        <form id="sessionForm" class="manager-form">
+          <input id="sessionId" type="hidden">
+          <label>Title<input id="sessionTitle" maxlength="200" required></label>
+          <label>Category<select id="sessionCategory" required></select></label>
+          <label>Difficulty<select id="sessionDifficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+          <label>Role or topic<input id="sessionRoleTopic" maxlength="200"></label>
+          <label>Status<select id="sessionStatus"><option>In Progress</option><option>Paused</option><option>Completed</option></select></label>
+          <label class="manager-form__wide">Notes<textarea id="sessionNotes" maxlength="10000" rows="2"></textarea></label>
+          <div class="manager-form__actions">
+            <button type="submit" id="sessionSubmit">Create session</button>
+            <button type="button" class="secondary" id="sessionCancel" hidden>Cancel edit</button>
+          </div>
+        </form>
+        <p id="sessionManagerStatus" class="history-status" role="status"></p>
+        <div id="sessionCards" class="manager-cards"></div>
+        <section id="answerManager" class="answer-manager" hidden aria-labelledby="answerManagerTitle">
+          <h3 id="answerManagerTitle">Saved answers</h3>
+          <form id="answerForm" class="manager-form">
+            <input id="answerId" type="hidden">
+            <label>Question number<input id="answerIndex" type="number" min="1" value="1" required></label>
+            <label>Question bank entry (optional)<select id="answerQuestionId"><option value="">No link</option></select></label>
+            <label class="manager-form__wide">Question<textarea id="answerQuestion" maxlength="4000" rows="2" required></textarea></label>
+            <label class="manager-form__wide">Saved answer<textarea id="answerText" maxlength="4000" rows="3" required></textarea></label>
+            <div class="manager-form__actions">
+              <button type="submit" id="answerSubmit">Save answer</button>
+              <button type="button" class="secondary" id="answerCancel" hidden>Cancel edit</button>
+            </div>
+          </form>
+          <p id="answerManagerStatus" class="history-status" role="status"></p>
+          <div id="answerCards" class="manager-cards"></div>
+        </section>
+      </section>
+
+      <section class="panel question-manager" aria-labelledby="questionManagerTitle">
+        <div class="history-section-heading">
+          <div><p class="eyebrow">PERSONAL QUESTION BANK</p><h2 id="questionManagerTitle">My interview questions</h2></div>
+        </div>
+        <div class="manager-filters" role="group" aria-label="Filter saved questions">
+          <label>Category<select id="questionFilterCategory"><option value="">All categories</option></select></label>
+          <label>Difficulty<select id="questionFilterDifficulty">
+            <option value="">All difficulties</option><option>easy</option><option>medium</option><option>hard</option>
+          </select></label>
+        </div>
+        <form id="questionForm" class="manager-form">
+          <input id="questionId" type="hidden">
+          <label>Category<select id="questionCategory" required></select></label>
+          <label>Difficulty<select id="questionDifficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label>
+          <label class="manager-form__wide">Question<textarea id="questionText" maxlength="4000" rows="2" required></textarea></label>
+          <div class="manager-form__actions">
+            <button type="submit" id="questionSubmit">Add question</button>
+            <button type="button" class="secondary" id="questionCancel" hidden>Cancel edit</button>
+          </div>
+        </form>
+        <p id="questionManagerStatus" class="history-status" role="status"></p>
+        <p id="questionDetails" class="history-status" role="status"></p>
+        <div id="questionCards" class="manager-cards"></div>
+      </section>
+
       <section class="history-stats" aria-label="Practice summary">
         <article class="history-stat history-stat--total"><span>Total practices</span><strong id="historyTotal">—</strong><small>Speech and interview records</small></article>
         <article class="history-stat history-stat--average"><span>Average score</span><strong id="historyAverage">—</strong><small>Across all practices</small></article>

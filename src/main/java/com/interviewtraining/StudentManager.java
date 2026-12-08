@@ -52,6 +52,27 @@ public class StudentManager {
                 rows -> rows.next() ? readStudent(rows) : null, studentId);
     }
 
+    public String changePassword(String studentId, String currentPassword, String newPassword,
+                                 String confirmPassword) {
+        if (currentPassword == null || currentPassword.isEmpty() || confirmPassword == null) {
+            return "Complete all password fields.";
+        }
+        String validationError = Student.validateNewPassword(newPassword, confirmPassword);
+        if (validationError != null) return validationError;
+
+        String currentHash = database.query(
+                "SELECT password_hash FROM students WHERE student_id = ?",
+                rows -> rows.next() ? rows.getString("password_hash") : null,
+                studentId);
+        if (currentHash == null || !passwords.matches(currentPassword, currentHash)) {
+            return "Current password is incorrect.";
+        }
+
+        int changed = database.update("UPDATE students SET password_hash = ? WHERE student_id = ? AND password_hash = ?",
+                passwords.encode(newPassword), studentId, currentHash);
+        return changed == 1 ? "SUCCESS" : "Password was changed by another request. Try again.";
+    }
+
     public int getStudentCount() {
         return database.queryForObject("SELECT COUNT(*) FROM students", Integer.class);
     }

@@ -2,6 +2,7 @@
 package com.interviewtraining;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,9 +26,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -254,6 +252,14 @@ public class MainServlet {
                     null
             );
         }
+    }
+
+    @PutMapping("/profile/password")
+    public ApiResponse changePassword(@RequestBody ChangePasswordRequest request, HttpServletRequest httpRequest) {
+        String result = studentManager.changePassword(requireStudentId(httpRequest), request.currentPassword,
+                request.newPassword, request.confirmPassword);
+        boolean success = "SUCCESS".equals(result);
+        return new ApiResponse(success, success ? "Password updated successfully." : result, null);
     }
 
     // =========================
@@ -499,7 +505,7 @@ public class MainServlet {
             @RequestParam(defaultValue = "0") double durationSeconds,
             @RequestPart(required = false) SpeechDelivery delivery,
             @RequestPart(required = false) MultipartFile transcriptAudio,
-            @RequestPart(required = false) List<Integer> transcriptCuts,
+            @RequestPart(required = false) int[] transcriptCuts,
             HttpServletRequest request) throws IOException {
 
         String studentId = requireStudentId(request);
@@ -602,7 +608,7 @@ public class MainServlet {
             String recordingHash,
             SpeechDelivery delivery) {
 
-        Map<String, Object> metrics = database.query("""
+        SavedSpeechPractice metrics = database.query("""
                 SELECT overall_score, confidence_percent, pace_wpm, ai_feedback FROM speech_practices
                 WHERE student_id = ? AND `type` = ? AND recording_hash = ?
                 """,
@@ -612,14 +618,9 @@ public class MainServlet {
                         return null;
                     }
 
-                    Map<String, Object> saved = new LinkedHashMap<>();
-
-                    saved.put("score", rows.getBigDecimal("overall_score"));
-                    saved.put("confidencePercent", rows.getBigDecimal("confidence_percent"));
-                    saved.put("paceWpm", rows.getBigDecimal("pace_wpm"));
-                    saved.put("feedback", SpeechAnalysis.speechFeedbackParagraph(rows.getString("ai_feedback")));
-
-                    return saved;
+                    return new SavedSpeechPractice(rows.getBigDecimal("overall_score"),
+                            rows.getBigDecimal("confidence_percent"), rows.getBigDecimal("pace_wpm"),
+                            SpeechAnalysis.speechFeedbackParagraph(rows.getString("ai_feedback")));
                 },
                 studentId,
                 type,
@@ -630,7 +631,7 @@ public class MainServlet {
             return null;
         }
 
-        Number savedConfidence = (Number) metrics.get("confidencePercent");
+        Number savedConfidence = metrics.confidencePercent;
 
         Double confidence = delivery == null
                 ? null
@@ -665,8 +666,8 @@ public class MainServlet {
                 }
             }
 
-            metrics.put("confidencePercent", confidence);
-            metrics.put("delivery", delivery);
+            metrics.confidencePercent = confidence;
+            metrics.delivery = delivery;
         }
 
         database.update("""
@@ -741,7 +742,7 @@ public class MainServlet {
     public ApiResponse speechTranscript(
             @RequestParam MultipartFile audio,
             @RequestPart(required = false) MultipartFile transcriptAudio,
-            @RequestPart(required = false) List<Integer> transcriptCuts,
+            @RequestPart(required = false) int[] transcriptCuts,
             HttpServletRequest request) throws IOException {
 
         requireStudentId(request);
@@ -767,6 +768,30 @@ public class MainServlet {
                     error
             );
         }
+    }
+
+    private static DailyPractice[] grow(DailyPractice[] source) {
+        DailyPractice[] resized = new DailyPractice[source.length * 2];
+        for (int i = 0; i < source.length; i++) resized[i] = source[i];
+        return resized;
+    }
+
+    private static DailyPractice[] trim(DailyPractice[] source, int count) {
+        DailyPractice[] result = new DailyPractice[count];
+        for (int i = 0; i < count; i++) result[i] = source[i];
+        return result;
+    }
+
+    private static PracticeActivity[] grow(PracticeActivity[] source) {
+        PracticeActivity[] resized = new PracticeActivity[source.length * 2];
+        for (int i = 0; i < source.length; i++) resized[i] = source[i];
+        return resized;
+    }
+
+    private static PracticeActivity[] trim(PracticeActivity[] source, int count) {
+        PracticeActivity[] result = new PracticeActivity[count];
+        for (int i = 0; i < count; i++) result[i] = source[i];
+        return result;
     }
 
     // =========================
@@ -818,6 +843,201 @@ public class MainServlet {
             return new ApiResponse(false, "Choose a valid interview difficulty.", null);
         }
         return speechAnalysis.generateInterviewQuestions(category, difficulty);
+    }
+
+    @GetMapping("/question-bank")
+    public ApiResponse savedQuestions(@RequestParam(required = false) String category,
+                                      @RequestParam(required = false) String difficulty,
+                                      HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        if (difficulty != null && !difficulty.isBlank() && !isValidDifficulty(difficulty)) {
+            return new ApiResponse(false, "Choose a valid interview difficulty.", null);
+        }
+        return new ApiResponse(true, "Questions loaded.",
+                interviewManager.getQuestionsForStudent(studentId, category, difficulty));
+    }
+
+    @PostMapping("/question-bank/items")
+    public ApiResponse createQuestion(@RequestBody QuestionRequest body, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateQuestion(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        int id = interviewManager.createQuestion(studentId, body.category.trim(), body.difficulty,
+                body.text.trim());
+        return new ApiResponse(true, "Question created.",
+                new InterviewQuestion(id, body.category.trim(), body.difficulty, body.text.trim()));
+    }
+
+    @PutMapping("/question-bank/items/{id}")
+    public ApiResponse updateQuestion(@PathVariable int id, @RequestBody QuestionRequest body,
+                                      HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateQuestion(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        boolean updated = interviewManager.updateQuestion(id, studentId, body.category.trim(),
+                body.difficulty, body.text.trim());
+        return updated ? new ApiResponse(true, "Question updated.",
+                new InterviewQuestion(id, body.category.trim(), body.difficulty, body.text.trim()))
+                : new ApiResponse(false, "Question not found.", null);
+    }
+
+    @GetMapping("/question-bank/items/{id}")
+    public ApiResponse getQuestion(@PathVariable int id, HttpServletRequest request) {
+        InterviewQuestion question = interviewManager.findQuestion(id, requireStudentId(request));
+        return question == null ? new ApiResponse(false, "Question not found.", null)
+                : new ApiResponse(true, "Question loaded.", question);
+    }
+
+    @DeleteMapping("/question-bank/items/{id}")
+    public ApiResponse deleteQuestion(@PathVariable int id, HttpServletRequest request) {
+        return interviewManager.deleteQuestion(id, requireStudentId(request))
+                ? new ApiResponse(true, "Question deleted.", null)
+                : new ApiResponse(false, "Question not found.", null);
+    }
+
+    private String validateQuestion(QuestionRequest body) {
+        if (body == null || !interviewManager.isValidCategory(body.category)
+                || !isValidDifficulty(body.difficulty)) {
+            return "Choose a valid category and difficulty.";
+        }
+        if (body.text == null || body.text.isBlank() || body.text.length() > 4000) {
+            return "Question text must contain 1 to 4,000 characters.";
+        }
+        return null;
+    }
+
+    @GetMapping("/sessions")
+    public ApiResponse sessions(HttpServletRequest request) {
+        InterviewSession[] stored = interviewManager.getSessionsForStudent(requireStudentId(request));
+        SessionView[] result = new SessionView[stored.length];
+        for (int i = 0; i < stored.length; i++) result[i] = new SessionView(stored[i]);
+        return new ApiResponse(true, "Interview sessions loaded.", result);
+    }
+
+    @PostMapping("/sessions")
+    public ApiResponse createSession(@RequestBody SessionRequest body, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateSession(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        InterviewSession session = interviewManager.createSession(studentId, body.category.trim(), body.difficulty,
+                body.title.trim(), cleanOptional(body.roleTopic), cleanOptional(body.notes),
+                LocalDateTime.now(reportingZone));
+        return new ApiResponse(true, "Interview session created.", new SessionView(session));
+    }
+
+    @GetMapping("/sessions/{id}")
+    public ApiResponse getSession(@PathVariable int id, HttpServletRequest request) {
+        InterviewSession session = interviewManager.findSession(id, requireStudentId(request));
+        return session == null ? new ApiResponse(false, "Interview session not found.", null)
+                : new ApiResponse(true, "Interview session loaded.", new SessionView(session));
+    }
+
+    @PutMapping("/sessions/{id}")
+    public ApiResponse updateSession(@PathVariable int id, @RequestBody SessionRequest body,
+                                     HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateSession(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        if (!"In Progress".equals(body.status) && !"Completed".equals(body.status)
+                && !"Paused".equals(body.status)) {
+            return new ApiResponse(false, "Choose In Progress, Paused, or Completed.", null);
+        }
+        boolean updated = interviewManager.updateSession(id, studentId, body.category.trim(), body.difficulty,
+                body.title.trim(), cleanOptional(body.roleTopic), body.status, cleanOptional(body.notes));
+        InterviewSession session = updated ? interviewManager.findSession(id, studentId) : null;
+        return session == null ? new ApiResponse(false, "Interview session not found.", null)
+                : new ApiResponse(true, "Interview session updated.", new SessionView(session));
+    }
+
+    @DeleteMapping("/sessions/{id}")
+    public ApiResponse deleteSession(@PathVariable int id, HttpServletRequest request) {
+        return interviewManager.deleteSession(id, requireStudentId(request))
+                ? new ApiResponse(true, "Interview session deleted.", null)
+                : new ApiResponse(false, "Interview session not found.", null);
+    }
+
+    private String validateSession(SessionRequest body) {
+        if (body == null || !interviewManager.isValidCategory(body.category)
+                || !isValidDifficulty(body.difficulty)) {
+            return "Choose a valid category and difficulty.";
+        }
+        if (body.title == null || body.title.isBlank() || body.title.trim().length() > 200
+                || (body.roleTopic != null && body.roleTopic.length() > 200)
+                || (body.notes != null && body.notes.length() > 10000)) {
+            return "Enter a title (up to 200 characters), role/topic (up to 200), and notes (up to 10,000).";
+        }
+        return null;
+    }
+
+    private static String cleanOptional(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    @GetMapping("/sessions/{sessionId}/answers")
+    public ApiResponse getAnswers(@PathVariable int sessionId,
+                                  @RequestParam(required = false) Integer questionId,
+                                  HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        if (interviewManager.findSession(sessionId, studentId) == null) {
+            return new ApiResponse(false, "Interview session not found.", null);
+        }
+        return new ApiResponse(true, "Saved answers loaded.",
+                interviewManager.getAnswers(sessionId, studentId, questionId));
+    }
+
+    @PostMapping("/sessions/{sessionId}/answers")
+    public ApiResponse createAnswer(@PathVariable int sessionId, @RequestBody AnswerRequest body,
+                                    HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateAnswer(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        if (interviewManager.findSession(sessionId, studentId) == null) {
+            return new ApiResponse(false, "Interview session not found.", null);
+        }
+        int created = interviewManager.createAnswer(sessionId, studentId, body.questionId, body.questionIndex,
+                body.questionText.trim(), body.answerText.trim());
+        if (created < 0) return new ApiResponse(false, "Question not found.", null);
+        if (created == 0) return new ApiResponse(false, "Interview session not found.", null);
+        return new ApiResponse(true, "Answer saved.",
+                new InterviewAnswer(created, sessionId, body.questionId, body.questionIndex,
+                        body.questionText.trim(), body.answerText.trim()));
+    }
+
+    @PutMapping("/sessions/{sessionId}/answers/{answerId}")
+    public ApiResponse updateAnswer(@PathVariable int sessionId, @PathVariable int answerId,
+                                    @RequestBody AnswerRequest body, HttpServletRequest request) {
+        String studentId = requireStudentId(request);
+        String error = validateAnswer(body);
+        if (error != null) return new ApiResponse(false, error, null);
+        return interviewManager.updateAnswer(answerId, sessionId, studentId, body.questionId, body.questionIndex,
+                body.questionText.trim(), body.answerText.trim())
+                ? new ApiResponse(true, "Answer updated.", null)
+                : new ApiResponse(false, "Saved answer not found.", null);
+    }
+
+    @GetMapping("/sessions/{sessionId}/answers/{answerId}")
+    public ApiResponse getAnswer(@PathVariable int sessionId, @PathVariable int answerId,
+                                 HttpServletRequest request) {
+        InterviewAnswer answer = interviewManager.findAnswer(sessionId, answerId, requireStudentId(request));
+        return answer == null ? new ApiResponse(false, "Saved answer not found.", null)
+                : new ApiResponse(true, "Saved answer loaded.", answer);
+    }
+
+    @DeleteMapping("/sessions/{sessionId}/answers/{answerId}")
+    public ApiResponse deleteAnswer(@PathVariable int sessionId, @PathVariable int answerId,
+                                    HttpServletRequest request) {
+        return interviewManager.deleteAnswer(answerId, sessionId, requireStudentId(request))
+                ? new ApiResponse(true, "Answer deleted.", null)
+                : new ApiResponse(false, "Saved answer not found.", null);
+    }
+
+    private String validateAnswer(AnswerRequest body) {
+        if (body == null || body.questionIndex < 0 || body.questionText == null
+                || body.questionText.isBlank() || body.questionText.length() > 4000
+                || body.answerText == null || body.answerText.isBlank() || body.answerText.length() > 4000) {
+            return "Question and answer must contain 1 to 4,000 characters, with a non-negative question index.";
+        }
+        return null;
     }
 
     @PostMapping("/interview/reply")
@@ -937,7 +1157,7 @@ public class MainServlet {
         LocalDate from = weekStart.minusWeeks(1);
         LocalDate until = today.plusDays(1);
 
-        List<DailyPractice> activity = database.query("""
+        DailyPractice[] activity = database.query("""
                 SELECT practice_date,
                     COUNT(CASE WHEN kind = 'speech' THEN 1 END) AS speech_count,
                     COUNT(CASE WHEN kind = 'interview' THEN 1 END) AS interview_count,
@@ -952,30 +1172,42 @@ public class MainServlet {
                     UNION ALL
                     SELECT DATE(completed_at), 'interview', total_score
                     FROM interview_sessions
-                    WHERE student_id = ? AND completed_at >= ? AND completed_at < ?
+                    WHERE student_id = ? AND status = 'Completed'
+                      AND completed_at >= ? AND completed_at < ?
                 ) AS practice_activity
                 WHERE practice_date IS NOT NULL
                 GROUP BY practice_date
                 ORDER BY practice_date
                 """,
-                (row, index) -> new DailyPractice(
-                        row.getString("practice_date"),
-                        row.getInt("speech_count"),
-                        row.getInt("interview_count"),
-                        row.getObject("speech_score", Double.class),
-                        row.getObject("interview_score", Double.class)
-                ),
+                rows -> {
+                    DailyPractice[] values = new DailyPractice[16];
+                    int count = 0;
+                    while (rows.next()) {
+                        if (count == values.length) values = grow(values);
+                        values[count++] = new DailyPractice(rows.getString("practice_date"),
+                                rows.getInt("speech_count"), rows.getInt("interview_count"),
+                                rows.getObject("speech_score", Double.class),
+                                rows.getObject("interview_score", Double.class));
+                    }
+                    return trim(values, count);
+                },
                 studentId, from.toString(), until.toString(),
                 studentId, from.toString(), until.toString()
         );
 
-        PracticeCountDay[] practiceCounts = activity.stream()
-                .map(day -> new PracticeCountDay(day.date(), day.speechCount(), day.interviewCount()))
-                .toArray(PracticeCountDay[]::new);
-        PerformanceDay[] scoredDays = activity.stream()
-                .filter(day -> day.speechScore() != null || day.interviewScore() != null)
-                .map(day -> new PerformanceDay(day.date(), day.speechScore(), day.interviewScore()))
-                .toArray(PerformanceDay[]::new);
+        PracticeCountDay[] practiceCounts = new PracticeCountDay[activity.length];
+        PerformanceDay[] scoredDays = new PerformanceDay[activity.length];
+        int scoredCount = 0;
+        for (int i = 0; i < activity.length; i++) {
+            DailyPractice day = activity[i];
+            practiceCounts[i] = new PracticeCountDay(day.date(), day.speechCount(), day.interviewCount());
+            if (day.speechScore() != null || day.interviewScore() != null) {
+                scoredDays[scoredCount++] = new PerformanceDay(day.date(), day.speechScore(), day.interviewScore());
+            }
+        }
+        PerformanceDay[] compactScoredDays = new PerformanceDay[scoredCount];
+        for (int i = 0; i < scoredCount; i++) compactScoredDays[i] = scoredDays[i];
+        scoredDays = compactScoredDays;
 
         return new ApiResponse(
                 true,
@@ -1142,7 +1374,9 @@ public class MainServlet {
                 request.category,
                 difficulty,
                 reviewData,
-                LocalDateTime.now(reportingZone)
+                LocalDateTime.now(reportingZone),
+                questions,
+                request.answers
         );
 
         return new ApiResponse(
@@ -1193,7 +1427,7 @@ public class MainServlet {
 
         String query = """
                 SELECT id, kind, practice_type, activity_date, status,
-                    CASE WHEN raw_score BETWEEN 0 AND 100 THEN raw_score END AS score,
+                    CASE WHEN status = 'Completed' AND raw_score BETWEEN 0 AND 100 THEN raw_score END AS score,
                     confidence_percent, pace_wpm, duration_seconds, audio_format, has_recording, difficulty, review_scores
                 FROM (
                     SELECT practice_id AS id, 'speech' AS kind, `type` AS practice_type,
@@ -1220,28 +1454,34 @@ public class MainServlet {
             query += " LIMIT 3";
         }
 
-        List<PracticeActivity> entries = database.query(
+        PracticeActivity[] entries = database.query(
                 query,
-                (row, index) -> {
-                    JsonNode review = readActivityReview(row.getString("review_scores"));
-                    return new PracticeActivity(
-                            row.getInt("id"),
-                            row.getString("kind"),
-                            row.getString("practice_type"),
-                            row.getString("activity_date"),
-                            row.getString("status"),
-                            row.getObject("score", Double.class),
-                            row.getObject("confidence_percent", Double.class),
-                            row.getObject("pace_wpm", Double.class),
-                            row.getObject("duration_seconds", Double.class),
-                            row.getString("audio_format"),
-                            row.getBoolean("has_recording"),
-                            row.getString("difficulty"),
-                            review == null ? null : review.isArray() ? review : review.path("scores"),
-                            review != null && review.isObject(),
-                            review != null && ("interview-skills".equals(review.path("comparison").path("rubric").asText())
-                                    || review.path("comparison").path("benchmarkScores").isArray())
-                    );
+                rows -> {
+                    PracticeActivity[] values = new PracticeActivity[16];
+                    int count = 0;
+                    while (rows.next()) {
+                        if (count == values.length) values = grow(values);
+                        JsonNode review = readActivityReview(rows.getString("review_scores"));
+                        values[count++] = new PracticeActivity(
+                                rows.getInt("id"),
+                                rows.getString("kind"),
+                                rows.getString("practice_type"),
+                                rows.getString("activity_date"),
+                                rows.getString("status"),
+                                rows.getObject("score", Double.class),
+                                rows.getObject("confidence_percent", Double.class),
+                                rows.getObject("pace_wpm", Double.class),
+                                rows.getObject("duration_seconds", Double.class),
+                                rows.getString("audio_format"),
+                                rows.getBoolean("has_recording"),
+                                rows.getString("difficulty"),
+                                review == null ? null : review.isArray() ? review : review.path("scores"),
+                                review != null && review.isObject(),
+                                review != null && ("interview-skills".equals(review.path("comparison").path("rubric").asText())
+                                        || review.path("comparison").path("benchmarkScores").isArray())
+                        );
+                    }
+                    return trim(values, count);
                 },
                 studentId,
                 studentId
@@ -1397,6 +1637,34 @@ public class MainServlet {
         public String bio;
     }
 
+    public static class ChangePasswordRequest {
+        public String currentPassword;
+        public String newPassword;
+        public String confirmPassword;
+    }
+
+    public static class QuestionRequest {
+        public String category;
+        public String difficulty;
+        public String text;
+    }
+
+    public static class SessionRequest {
+        public String category;
+        public String difficulty;
+        public String title;
+        public String roleTopic;
+        public String status = "In Progress";
+        public String notes;
+    }
+
+    public static class AnswerRequest {
+        public Integer questionId;
+        public int questionIndex;
+        public String questionText;
+        public String answerText;
+    }
+
     private record ProfileView(String studentId, String name, String email, String bio) {}
 
     public static class InterviewReplyRequest {
@@ -1425,6 +1693,23 @@ public class MainServlet {
             this.success = success;
             this.message = message;
             this.data = data;
+        }
+
+    }
+
+    public static class SavedSpeechPractice {
+        public Number score;
+        public Number confidencePercent;
+        public Number paceWpm;
+        public String feedback;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        public SpeechDelivery delivery;
+
+        SavedSpeechPractice(Number score, Number confidencePercent, Number paceWpm, String feedback) {
+            this.score = score;
+            this.confidencePercent = confidencePercent;
+            this.paceWpm = paceWpm;
+            this.feedback = feedback;
         }
     }
 
@@ -1470,16 +1755,38 @@ public class MainServlet {
     public static class HistoryView {
 
         public int sessionId;
-        public String category, date, status;
+        public String category, title, roleTopic, notes, date, status, difficulty;
         public double totalScore;
 
         public HistoryView(InterviewSession s) {
 
             sessionId = s.getSessionId();
             category = s.getCategory();
+            title = s.getTitle();
+            roleTopic = s.getRoleTopic();
+            notes = s.getNotes();
             date = s.getDate();
             status = s.getStatus();
+            difficulty = s.getDifficulty();
             totalScore = s.getTotalScore();
+        }
+    }
+
+    public static class SessionView {
+        public int sessionId;
+        public String category, title, roleTopic, notes, difficulty, status, date;
+        public double totalScore;
+
+        SessionView(InterviewSession session) {
+            sessionId = session.getSessionId();
+            category = session.getCategory();
+            title = session.getTitle();
+            roleTopic = session.getRoleTopic();
+            notes = session.getNotes();
+            difficulty = session.getDifficulty();
+            status = session.getStatus();
+            date = session.getDate();
+            totalScore = session.getTotalScore();
         }
     }
 

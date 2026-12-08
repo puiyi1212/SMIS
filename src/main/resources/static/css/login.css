@@ -522,34 +522,13 @@
 
     .practice-impact {
         display: inline-block;
-        perspective: 5em;
-        perspective-origin: 40% 20%;
     }
 
     .practice-impact > span {
         display: inline-block;
         color: inherit;
-        text-shadow:
-            .012em -.018em 0 #624d70,
-            .018em .026em 0 #493455,
-            .035em .052em 0 #402c4c,
-            .052em .078em 0 #372442,
-            .069em .104em 0 #2e1d38,
-            .086em .13em 0 #23152c,
-            .105em .17em .15em #26173355;
-        transform-origin: center bottom;
-    }
-
-    .practice-impact > span:nth-child(1) {
-        transform: translate(-.12em, .14em) rotateY(-22deg) rotateZ(-9deg);
-    }
-
-    .practice-impact > span:nth-child(2) {
-        transform: translate(-.22em, .38em) rotateX(24deg) rotateY(-34deg) rotateZ(-24deg);
-    }
-
-    .practice-impact > span:nth-child(3) {
-        transform: translate(-1.15em, 1.12em) rotateX(29deg) rotateZ(-38deg);
+        text-shadow: 0 .04em .06em #26173333;
+        transform: none;
     }
 
     .interview-host {

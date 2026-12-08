@@ -7,23 +7,24 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
-record SpeechTranscriptAudio(byte[] pcm, List<Integer> cuts) {
+record SpeechTranscriptAudio(byte[] pcm, int[] cuts) {
     private static final int SAMPLE_RATE = 16_000;
     private static final int SAMPLE_BYTES = 2;
     private static final int WAV_HEADER_SIZE = 44;
 
-    static SpeechTranscriptAudio read(MultipartFile audio, List<Integer> cuts) throws IOException {
+    static SpeechTranscriptAudio read(MultipartFile audio, int[] cuts) throws IOException {
         if (audio == null || audio.isEmpty() || audio.getSize() % SAMPLE_BYTES != 0
-                || cuts == null || cuts.size() > 11) return null;
+                || cuts == null || cuts.length > 11) return null;
         int samples = (int) (audio.getSize() / SAMPLE_BYTES);
         int previous = 0;
-        for (Integer cut : cuts) {
-            if (cut == null || cut - (long) previous < SAMPLE_RATE || cut > samples - SAMPLE_RATE) return null;
+        for (int cut : cuts) {
+            if (cut - (long) previous < SAMPLE_RATE || cut > samples - SAMPLE_RATE) return null;
             previous = cut;
         }
-        return new SpeechTranscriptAudio(audio.getBytes(), cuts);
+        int[] copiedCuts = new int[cuts.length];
+        for (int i = 0; i < cuts.length; i++) copiedCuts[i] = cuts[i];
+        return new SpeechTranscriptAudio(audio.getBytes(), copiedCuts);
     }
 
     int sampleCount() {

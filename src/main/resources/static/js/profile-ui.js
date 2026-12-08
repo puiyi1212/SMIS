@@ -39,6 +39,12 @@
     const deleteMessage = document.getElementById("deleteAccountMessage");
     const cancelDeletion = document.getElementById("cancelAccountDeletion");
     const confirmDeletion = document.getElementById("confirmAccountDeletion");
+    const passwordForm = document.getElementById("passwordForm");
+    const currentPassword = document.getElementById("currentPassword");
+    const newPassword = document.getElementById("newPassword");
+    const confirmNewPassword = document.getElementById("confirmNewPassword");
+    const passwordSubmit = document.getElementById("passwordSubmit");
+    const passwordMessage = document.getElementById("passwordMessage");
 
     let savedProfile;
     let photoUrl;
@@ -208,6 +214,43 @@
         }
         confirmDeletion.disabled = cancelDeletion.disabled = false;
         confirmDeletion.focus();
+    });
+
+    passwordForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (passwordSubmit.disabled) return;
+        if (!newPassword.value || newPassword.value.length < 6) {
+            showMessage(passwordMessage, "New password must contain at least 6 characters.", "error");
+            newPassword.focus();
+            return;
+        }
+        if (newPassword.value !== confirmNewPassword.value) {
+            showMessage(passwordMessage, "The new password and confirmation do not match.", "error");
+            confirmNewPassword.focus();
+            return;
+        }
+        passwordSubmit.disabled = true;
+        showMessage(passwordMessage, "Updating password…");
+        try {
+            const result = await apiRequest("/profile/password", {
+                method: "PUT",
+                body: JSON.stringify({
+                    currentPassword: currentPassword.value,
+                    newPassword: newPassword.value,
+                    confirmPassword: confirmNewPassword.value
+                })
+            });
+            if (!result.success) {
+                showMessage(passwordMessage, result.message, "error");
+                return;
+            }
+            passwordForm.reset();
+            showMessage(passwordMessage, result.message);
+        } catch {
+            showMessage(passwordMessage, "Could not update your password. Try again.", "error");
+        } finally {
+            passwordSubmit.disabled = false;
+        }
     });
 
     function renderGoal(progress, label, count) {

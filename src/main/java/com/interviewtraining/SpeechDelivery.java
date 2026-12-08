@@ -1,13 +1,17 @@
 package com.interviewtraining;
 
-import java.util.stream.Stream;
-
 record SpeechDelivery(Double speakingConsistency, Double vocalStability, Double pauseManagement, Double voiceAudibility,
                       boolean vocalStabilityFallback) {
     boolean isValid() {
         return (!vocalStabilityFallback || vocalStability != null)
-                && Stream.of(speakingConsistency, vocalStability, pauseManagement, voiceAudibility)
-                .allMatch(score -> score == null || (Double.isFinite(score) && score >= 0 && score <= 100));
+                && isValidScore(speakingConsistency)
+                && isValidScore(vocalStability)
+                && isValidScore(pauseManagement)
+                && isValidScore(voiceAudibility);
+    }
+
+    private static boolean isValidScore(Double score) {
+        return score == null || (Double.isFinite(score) && score >= 0 && score <= 100);
     }
 
     Double confidencePercent() {

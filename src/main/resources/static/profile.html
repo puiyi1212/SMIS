@@ -166,6 +166,27 @@
 
           <section class="profile-card profile-settings" aria-labelledby="accountSettingsTitle">
             <h2 id="accountSettingsTitle">Account settings</h2>
+            <form class="profile-password-form" id="passwordForm">
+              <h3>Change password</h3>
+              <div class="profile-password-fields">
+                <div class="profile-field">
+                  <label for="currentPassword">Current password</label>
+                  <input id="currentPassword" type="password" autocomplete="current-password" required>
+                </div>
+                <div class="profile-field">
+                  <label for="newPassword">New password</label>
+                  <input id="newPassword" type="password" autocomplete="new-password" minlength="6" required>
+                </div>
+                <div class="profile-field">
+                  <label for="confirmNewPassword">Confirm new password</label>
+                  <input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="6" required>
+                </div>
+              </div>
+              <div class="profile-form__actions">
+                <button class="profile-primary" id="passwordSubmit" type="submit">Update password</button>
+              </div>
+              <p class="profile-status" id="passwordMessage" role="status"></p>
+            </form>
             <div class="profile-account">
               <p>Permanently delete your account and practice history.</p>
               <button type="button" class="profile-icon-button profile-account__delete" id="deleteAccount"

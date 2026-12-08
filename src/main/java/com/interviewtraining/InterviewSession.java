@@ -8,6 +8,9 @@ public class InterviewSession {
     private int sessionId;
     private String studentId;
     private String category;
+    private String title;
+    private String roleTopic;
+    private String notes;
     private double[] scores;
     private double totalScore;
     private String feedback;
@@ -18,6 +21,7 @@ public class InterviewSession {
     private String status;
     private String evidence;
     private boolean aiReviewed;
+    private String difficulty;
     private JsonNode comparison;
 
     InterviewSession(int sessionId, String studentId, String category, LocalDateTime completedAt) {
@@ -28,6 +32,10 @@ public class InterviewSession {
         this.sessionId = sessionId;
         this.studentId = studentId;
         this.category = category;
+        this.title = category;
+        this.roleTopic = "";
+        this.notes = "";
+        this.difficulty = "medium";
         this.scores = new double[5];
         this.date = date;
         this.status = "Completed";
@@ -37,6 +45,10 @@ public class InterviewSession {
     void setSessionId(int sessionId) { this.sessionId = sessionId; }
     public String getStudentId() { return studentId; }
     public String getCategory() { return category; }
+    public String getTitle() { return title; }
+    public String getRoleTopic() { return roleTopic; }
+    public String getNotes() { return notes; }
+    public String getDifficulty() { return difficulty; }
     public double[] getScores() { return scores; }
     public void setScores(double[] scores) { this.scores = scores; }
     public double getTotalScore() { return totalScore; }
@@ -50,6 +62,11 @@ public class InterviewSession {
     public String getSuggestions() { return suggestions; }
     public void setSuggestions(String suggestions) { this.suggestions = suggestions; }
     public String getDate() { return date; }
+    void setTitle(String title) { this.title = title; }
+    void setRoleTopic(String roleTopic) { this.roleTopic = roleTopic; }
+    void setNotes(String notes) { this.notes = notes; }
+    void setStatus(String status) { this.status = status; }
+    void setDifficulty(String difficulty) { this.difficulty = difficulty; }
     public String getEvidence() { return evidence; }
     JsonNode getComparison() { return comparison; }
     void setComparison(JsonNode comparison) { this.comparison = comparison; }

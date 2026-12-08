@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS interview_sessions (
     session_id INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY,
     student_id VARCHAR(191) NOT NULL,
     category VARCHAR(120) NOT NULL,
+    title VARCHAR(200) NOT NULL DEFAULT '',
+    role_topic VARCHAR(200) NOT NULL DEFAULT '',
+    notes TEXT,
     difficulty VARCHAR(10) NOT NULL DEFAULT 'medium',
     status VARCHAR(20) NOT NULL DEFAULT 'Completed',
     scores JSON NOT NULL,
@@ -70,6 +73,33 @@ CREATE TABLE IF NOT EXISTS interview_sessions (
     INDEX interview_sessions_student_idx (student_id, session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS interview_questions (
+    question_id INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    student_id VARCHAR(191) NOT NULL,
+    category VARCHAR(120) NOT NULL,
+    difficulty VARCHAR(10) NOT NULL DEFAULT 'medium',
+    question_text VARCHAR(4000) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_interview_questions_student FOREIGN KEY (student_id)
+        REFERENCES students(student_id) ON DELETE CASCADE,
+    INDEX interview_questions_owner_idx (student_id, category, difficulty, question_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS interview_answers (
+    answer_id INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    session_id INTEGER NOT NULL,
+    question_id INTEGER NULL,
+    question_index INTEGER NOT NULL DEFAULT 0,
+    question_text VARCHAR(4000) NOT NULL,
+    answer_text TEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_interview_answers_session FOREIGN KEY (session_id)
+        REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    CONSTRAINT fk_interview_answers_question FOREIGN KEY (question_id)
+        REFERENCES interview_questions(question_id) ON DELETE SET NULL,
+    INDEX interview_answers_session_idx (session_id, question_index, answer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Upgrade the earlier prototype schema without deleting any saved rows or feedback.
 SET @smis_missing_interview_columns = CONCAT_WS(', ',
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
@@ -77,7 +107,16 @@ SET @smis_missing_interview_columns = CONCAT_WS(', ',
         NULL, 'ADD COLUMN difficulty VARCHAR(10) NOT NULL DEFAULT ''medium'''),
     IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'interview_sessions' AND COLUMN_NAME = 'status'),
-        NULL, 'ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT ''Completed'''));
+        NULL, 'ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT ''Completed'''),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'interview_sessions' AND COLUMN_NAME = 'title'),
+        NULL, 'ADD COLUMN title VARCHAR(200) NOT NULL DEFAULT '''''),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'interview_sessions' AND COLUMN_NAME = 'role_topic'),
+        NULL, 'ADD COLUMN role_topic VARCHAR(200) NOT NULL DEFAULT '''''),
+    IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'interview_sessions' AND COLUMN_NAME = 'notes'),
+        NULL, 'ADD COLUMN notes TEXT'));
 -- Remove the full questions and answers from earlier installations.
 SET @smis_interview_text_columns = (
     SELECT GROUP_CONCAT(CONCAT('DROP COLUMN ', COLUMN_NAME) ORDER BY COLUMN_NAME SEPARATOR ', ')
