@@ -368,7 +368,7 @@ public class SpeechAnalysis {
             body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
             return new org.springframework.core.io.ByteArrayResource(body.toByteArray());
         } catch (IOException error) {
-            throw new IllegalStateException("Could not prepare audio transcription request.", error);
+            throw new StorageException("Could not prepare audio transcription request.", error);
         }
     }
 

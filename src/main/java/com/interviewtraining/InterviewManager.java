@@ -336,7 +336,7 @@ public class InterviewManager {
     @Transactional
     public void replaceAnswers(int sessionId, String studentId, String[] questions, String[] answers) {
         if (findSession(sessionId, studentId) == null) {
-            throw new IllegalArgumentException("Interview session was not found.");
+            throw new NotFoundException("Interview session was not found.");
         }
         database.update("DELETE FROM interview_answers WHERE session_id = ?", sessionId);
         insertAnswers(sessionId, questions, answers);

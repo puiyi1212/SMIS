@@ -34,6 +34,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 
 @RestController
 @RequestMapping("/api")
@@ -48,6 +49,29 @@ public class MainServlet {
 
     private static final String STUDENT_ID = "studentId";
     private static final int MAX_COVER_BYTES = 5 * 1024 * 1024;
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiResponse> handleAuthentication(AuthenticationException error) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new ApiResponse(false, error.getMessage(), null));
+    }
+
+    @ExceptionHandler(NotFoundException.class)
+    public ResponseEntity<ApiResponse> handleNotFound(NotFoundException error) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiResponse(false, error.getMessage(), null));
+    }
+
+    @ExceptionHandler(ValidationException.class)
+    public ResponseEntity<ApiResponse> handleValidation(ValidationException error) {
+        return ResponseEntity.badRequest().body(new ApiResponse(false, error.getMessage(), null));
+    }
+
+    @ExceptionHandler(StorageException.class)
+    public ResponseEntity<ApiResponse> handleStorage(StorageException error) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ApiResponse(false, error.getMessage(), null));
+    }
 
     public MainServlet(
             StudentManager studentManager,
@@ -161,10 +185,7 @@ public class MainServlet {
                 : (String) session.getAttribute(STUDENT_ID);
 
         if (studentId == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Please log in."
-            );
+            throw new AuthenticationException("Please log in.");
         }
 
         return studentId;

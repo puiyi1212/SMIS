@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-public class InterviewSession {
+public class InterviewSession extends PracticeRecord {
     private int sessionId;
     private String studentId;
     private String category;
@@ -25,10 +25,12 @@ public class InterviewSession {
     private JsonNode comparison;
 
     InterviewSession(int sessionId, String studentId, String category, LocalDateTime completedAt) {
-        this(sessionId, studentId, category, completedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+        this(sessionId, studentId, category, completedAt.format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")));
     }
 
     InterviewSession(int sessionId, String studentId, String category, String date) {
+        super(sessionId, studentId, LocalDateTime.parse(date,
+                DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")));
         this.sessionId = sessionId;
         this.studentId = studentId;
         this.category = category;
@@ -52,6 +54,8 @@ public class InterviewSession {
     public double[] getScores() { return scores; }
     public void setScores(double[] scores) { this.scores = scores; }
     public double getTotalScore() { return totalScore; }
+    @Override
+    public double getOverallScore() { return totalScore; }
     public void setTotalScore(double totalScore) { this.totalScore = totalScore; }
     public String getFeedback() { return feedback; }
     public void setFeedback(String feedback) { this.feedback = feedback; }

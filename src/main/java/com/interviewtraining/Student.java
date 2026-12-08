@@ -1,11 +1,12 @@
 package com.interviewtraining;
 
-public class Student {
+public class Student extends UserAccount {
     private final String studentId;
     private final String name;
     private final String email;
 
     public Student(String studentId, String name, String email) {
+        super(studentId);
         this.studentId = studentId;
         this.name = name;
         this.email = email;
@@ -14,6 +15,8 @@ public class Student {
     public String getStudentId() { return studentId; }
     public String getName() { return name; }
     public String getEmail() { return email; }
+    @Override
+    public String getDisplayName() { return name; }
 
     static String validateNewPassword(String newPassword, String confirmation) {
         if (newPassword == null || newPassword.isEmpty()) return "New password cannot be empty.";
