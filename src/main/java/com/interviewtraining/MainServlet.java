@@ -96,16 +96,12 @@ public class MainServlet {
     @PostMapping("/register")
     public ApiResponse register(@RequestBody RegisterRequest request) {
 
-        String result = studentManager.registerStudent(
+        studentManager.registerStudent(
                 request.studentId,
                 request.name,
                 request.email,
                 request.password
         );
-
-        if (!"SUCCESS".equals(result)) {
-            return new ApiResponse(false, result, null);
-        }
 
         return new ApiResponse(
                 true,
@@ -129,11 +125,7 @@ public class MainServlet {
         );
 
         if (student == null) {
-            return new ApiResponse(
-                    false,
-                    "Incorrect Student ID or password.",
-                    null
-            );
+            throw new AuthenticationException("Incorrect Student ID or password.");
         }
 
         HttpSession existingSession = httpRequest.getSession(false);
@@ -199,7 +191,7 @@ public class MainServlet {
     public ApiResponse getProfile(HttpServletRequest request) {
         ProfileView profile = readProfile(requireStudentId(request));
         if (profile == null) {
-            return new ApiResponse(false, "Student not found.", null);
+            throw new NotFoundException("Student not found.");
         }
         return new ApiResponse(true, "Profile loaded.", profile);
     }
@@ -228,11 +220,7 @@ public class MainServlet {
                 || request.name.trim().isEmpty()
                 || request.email.trim().isEmpty()) {
 
-            return new ApiResponse(
-                    false,
-                    "Name and email cannot be empty.",
-                    null
-            );
+            throw new ValidationException("Name and email cannot be empty.");
         }
 
         String name = request.name.trim();
@@ -241,16 +229,12 @@ public class MainServlet {
         if (name.length() > 200 || email.length() > 254
                 || !email.contains("@")) {
 
-            return new ApiResponse(
-                    false,
-                    "Please enter a valid name and email.",
-                    null
-            );
+            throw new ValidationException("Please enter a valid name and email.");
         }
 
         String bio = request.bio == null ? null : request.bio.strip();
         if (bio != null && bio.length() > 140) {
-            return new ApiResponse(false, "Keep your bio to 140 characters or fewer.", null);
+            throw new ValidationException("Keep your bio to 140 characters or fewer.");
         }
 
         try {
@@ -261,26 +245,21 @@ public class MainServlet {
 
             ProfileView profile = readProfile(studentId);
             if (profile == null) {
-                return new ApiResponse(false, "Student not found.", null);
+                throw new NotFoundException("Student not found.");
             }
 
             return new ApiResponse(true, "Profile updated successfully.", profile);
         } catch (DuplicateKeyException e) {
 
-            return new ApiResponse(
-                    false,
-                    "This email address is already registered.",
-                    null
-            );
+            throw new ValidationException("This email address is already registered.");
         }
     }
 
     @PutMapping("/profile/password")
     public ApiResponse changePassword(@RequestBody ChangePasswordRequest request, HttpServletRequest httpRequest) {
-        String result = studentManager.changePassword(requireStudentId(httpRequest), request.currentPassword,
+        studentManager.changePassword(requireStudentId(httpRequest), request.currentPassword,
                 request.newPassword, request.confirmPassword);
-        boolean success = "SUCCESS".equals(result);
-        return new ApiResponse(success, success ? "Password updated successfully." : result, null);
+        return new ApiResponse(true, "Password updated successfully.", null);
     }
 
     // =========================
@@ -295,29 +274,17 @@ public class MainServlet {
         String studentId = requireStudentId(request);
 
         if (picture == null || picture.isEmpty()) {
-            return new ApiResponse(
-                    false,
-                    "Please select a picture.",
-                    null
-            );
+            throw new ValidationException("Please select a picture.");
         }
 
         if (picture.getContentType() == null
                 || !picture.getContentType().startsWith("image/")) {
 
-            return new ApiResponse(
-                    false,
-                    "Please select a valid image.",
-                    null
-            );
+            throw new ValidationException("Please select a valid image.");
         }
 
         if (picture.getSize() > 5 * 1024 * 1024) {
-            return new ApiResponse(
-                    false,
-                    "Image must be smaller than 5MB.",
-                    null
-            );
+            throw new ValidationException("Image must be smaller than 5MB.");
         }
 
         try {
@@ -337,11 +304,7 @@ public class MainServlet {
 
         } catch (IOException e) {
 
-            return new ApiResponse(
-                    false,
-                    "Failed to upload picture.",
-                    null
-            );
+            throw new StorageException("Failed to upload picture.", e);
         }
     }
 
@@ -435,14 +398,14 @@ public class MainServlet {
     public ApiResponse uploadProfileCover(@RequestParam("cover") MultipartFile cover, HttpServletRequest request) {
         String studentId = requireStudentId(request);
         if (cover.isEmpty() || cover.getSize() > MAX_COVER_BYTES) {
-            return new ApiResponse(false, "Choose an image up to 5 MB.", null);
+            throw new ValidationException("Choose an image up to 5 MB.");
         }
 
         try {
             byte[] image = cover.getBytes();
             String type = cover.getContentType();
             if (!isSupportedCover(image, type)) {
-                return new ApiResponse(false, "Choose a JPEG, PNG, or WebP image.", null);
+                throw new ValidationException("Choose a JPEG, PNG, or WebP image.");
             }
 
             database.update("""
@@ -452,7 +415,7 @@ public class MainServlet {
                     """, image, type, studentId);
             return new ApiResponse(true, "Cover updated.", null);
         } catch (IOException error) {
-            return new ApiResponse(false, "Could not read the cover image.", null);
+            throw new StorageException("Could not read the cover image.", error);
         }
     }
 
@@ -495,11 +458,7 @@ public class MainServlet {
         );
 
         if (deleted == 0) {
-            return new ApiResponse(
-                    false,
-                    "Account not found.",
-                    null
-            );
+            throw new NotFoundException("Account not found.");
         }
 
         HttpSession session = request.getSession(false);
@@ -535,25 +494,17 @@ public class MainServlet {
                 || durationSeconds < 0
                 || durationSeconds > 86400) {
 
-            return new ApiResponse(
-                    false,
-                    "Invalid recording duration.",
-                    null
-            );
+            throw new ValidationException("Invalid recording duration.");
         }
 
         if (delivery != null && !delivery.isValid()) {
-            return new ApiResponse(
-                    false,
-                    "Invalid voice delivery measurements.",
-                    null
-            );
+            throw new ValidationException("Invalid voice delivery measurements.");
         }
 
         String validationError = SpeechAnalysis.validatePractice(audio, type);
 
         if (validationError != null) {
-            return new ApiResponse(false, validationError, null);
+            throw new ValidationException(validationError);
         }
 
         byte[] recording = audio.getBytes();
@@ -841,11 +792,7 @@ public class MainServlet {
         String[] questions = interviewManager.getQuestions(category);
 
         if (questions == null) {
-            return new ApiResponse(
-                    false,
-                    "Invalid interview category.",
-                    null
-            );
+            throw new ValidationException("Invalid interview category.");
         }
 
         return new ApiResponse(true, "Questions loaded.", questions);
@@ -858,207 +805,12 @@ public class MainServlet {
             HttpServletRequest request) {
         requireStudentId(request);
         if (!interviewManager.isValidCategory(category)) {
-            return new ApiResponse(false, "Choose a valid interview category.", null);
+            throw new ValidationException("Choose a valid interview category.");
         }
         if (!isValidDifficulty(difficulty)) {
-            return new ApiResponse(false, "Choose a valid interview difficulty.", null);
+            throw new ValidationException("Choose a valid interview difficulty.");
         }
         return speechAnalysis.generateInterviewQuestions(category, difficulty);
-    }
-
-    @GetMapping("/question-bank")
-    public ApiResponse savedQuestions(@RequestParam(required = false) String category,
-                                      @RequestParam(required = false) String difficulty,
-                                      HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        if (difficulty != null && !difficulty.isBlank() && !isValidDifficulty(difficulty)) {
-            return new ApiResponse(false, "Choose a valid interview difficulty.", null);
-        }
-        return new ApiResponse(true, "Questions loaded.",
-                interviewManager.getQuestionsForStudent(studentId, category, difficulty));
-    }
-
-    @PostMapping("/question-bank/items")
-    public ApiResponse createQuestion(@RequestBody QuestionRequest body, HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateQuestion(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        int id = interviewManager.createQuestion(studentId, body.category.trim(), body.difficulty,
-                body.text.trim());
-        return new ApiResponse(true, "Question created.",
-                new InterviewQuestion(id, body.category.trim(), body.difficulty, body.text.trim()));
-    }
-
-    @PutMapping("/question-bank/items/{id}")
-    public ApiResponse updateQuestion(@PathVariable int id, @RequestBody QuestionRequest body,
-                                      HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateQuestion(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        boolean updated = interviewManager.updateQuestion(id, studentId, body.category.trim(),
-                body.difficulty, body.text.trim());
-        return updated ? new ApiResponse(true, "Question updated.",
-                new InterviewQuestion(id, body.category.trim(), body.difficulty, body.text.trim()))
-                : new ApiResponse(false, "Question not found.", null);
-    }
-
-    @GetMapping("/question-bank/items/{id}")
-    public ApiResponse getQuestion(@PathVariable int id, HttpServletRequest request) {
-        InterviewQuestion question = interviewManager.findQuestion(id, requireStudentId(request));
-        return question == null ? new ApiResponse(false, "Question not found.", null)
-                : new ApiResponse(true, "Question loaded.", question);
-    }
-
-    @DeleteMapping("/question-bank/items/{id}")
-    public ApiResponse deleteQuestion(@PathVariable int id, HttpServletRequest request) {
-        return interviewManager.deleteQuestion(id, requireStudentId(request))
-                ? new ApiResponse(true, "Question deleted.", null)
-                : new ApiResponse(false, "Question not found.", null);
-    }
-
-    private String validateQuestion(QuestionRequest body) {
-        if (body == null || !interviewManager.isValidCategory(body.category)
-                || !isValidDifficulty(body.difficulty)) {
-            return "Choose a valid category and difficulty.";
-        }
-        if (body.text == null || body.text.isBlank() || body.text.length() > 4000) {
-            return "Question text must contain 1 to 4,000 characters.";
-        }
-        return null;
-    }
-
-    @GetMapping("/sessions")
-    public ApiResponse sessions(HttpServletRequest request) {
-        InterviewSession[] stored = interviewManager.getSessionsForStudent(requireStudentId(request));
-        SessionView[] result = new SessionView[stored.length];
-        for (int i = 0; i < stored.length; i++) result[i] = new SessionView(stored[i]);
-        return new ApiResponse(true, "Interview sessions loaded.", result);
-    }
-
-    @PostMapping("/sessions")
-    public ApiResponse createSession(@RequestBody SessionRequest body, HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateSession(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        InterviewSession session = interviewManager.createSession(studentId, body.category.trim(), body.difficulty,
-                body.title.trim(), cleanOptional(body.roleTopic), cleanOptional(body.notes),
-                LocalDateTime.now(reportingZone));
-        return new ApiResponse(true, "Interview session created.", new SessionView(session));
-    }
-
-    @GetMapping("/sessions/{id}")
-    public ApiResponse getSession(@PathVariable int id, HttpServletRequest request) {
-        InterviewSession session = interviewManager.findSession(id, requireStudentId(request));
-        return session == null ? new ApiResponse(false, "Interview session not found.", null)
-                : new ApiResponse(true, "Interview session loaded.", new SessionView(session));
-    }
-
-    @PutMapping("/sessions/{id}")
-    public ApiResponse updateSession(@PathVariable int id, @RequestBody SessionRequest body,
-                                     HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateSession(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        if (!"In Progress".equals(body.status) && !"Completed".equals(body.status)
-                && !"Paused".equals(body.status)) {
-            return new ApiResponse(false, "Choose In Progress, Paused, or Completed.", null);
-        }
-        boolean updated = interviewManager.updateSession(id, studentId, body.category.trim(), body.difficulty,
-                body.title.trim(), cleanOptional(body.roleTopic), body.status, cleanOptional(body.notes));
-        InterviewSession session = updated ? interviewManager.findSession(id, studentId) : null;
-        return session == null ? new ApiResponse(false, "Interview session not found.", null)
-                : new ApiResponse(true, "Interview session updated.", new SessionView(session));
-    }
-
-    @DeleteMapping("/sessions/{id}")
-    public ApiResponse deleteSession(@PathVariable int id, HttpServletRequest request) {
-        return interviewManager.deleteSession(id, requireStudentId(request))
-                ? new ApiResponse(true, "Interview session deleted.", null)
-                : new ApiResponse(false, "Interview session not found.", null);
-    }
-
-    private String validateSession(SessionRequest body) {
-        if (body == null || !interviewManager.isValidCategory(body.category)
-                || !isValidDifficulty(body.difficulty)) {
-            return "Choose a valid category and difficulty.";
-        }
-        if (body.title == null || body.title.isBlank() || body.title.trim().length() > 200
-                || (body.roleTopic != null && body.roleTopic.length() > 200)
-                || (body.notes != null && body.notes.length() > 10000)) {
-            return "Enter a title (up to 200 characters), role/topic (up to 200), and notes (up to 10,000).";
-        }
-        return null;
-    }
-
-    private static String cleanOptional(String value) {
-        return value == null ? "" : value.trim();
-    }
-
-    @GetMapping("/sessions/{sessionId}/answers")
-    public ApiResponse getAnswers(@PathVariable int sessionId,
-                                  @RequestParam(required = false) Integer questionId,
-                                  HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        if (interviewManager.findSession(sessionId, studentId) == null) {
-            return new ApiResponse(false, "Interview session not found.", null);
-        }
-        return new ApiResponse(true, "Saved answers loaded.",
-                interviewManager.getAnswers(sessionId, studentId, questionId));
-    }
-
-    @PostMapping("/sessions/{sessionId}/answers")
-    public ApiResponse createAnswer(@PathVariable int sessionId, @RequestBody AnswerRequest body,
-                                    HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateAnswer(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        if (interviewManager.findSession(sessionId, studentId) == null) {
-            return new ApiResponse(false, "Interview session not found.", null);
-        }
-        int created = interviewManager.createAnswer(sessionId, studentId, body.questionId, body.questionIndex,
-                body.questionText.trim(), body.answerText.trim());
-        if (created < 0) return new ApiResponse(false, "Question not found.", null);
-        if (created == 0) return new ApiResponse(false, "Interview session not found.", null);
-        return new ApiResponse(true, "Answer saved.",
-                new InterviewAnswer(created, sessionId, body.questionId, body.questionIndex,
-                        body.questionText.trim(), body.answerText.trim()));
-    }
-
-    @PutMapping("/sessions/{sessionId}/answers/{answerId}")
-    public ApiResponse updateAnswer(@PathVariable int sessionId, @PathVariable int answerId,
-                                    @RequestBody AnswerRequest body, HttpServletRequest request) {
-        String studentId = requireStudentId(request);
-        String error = validateAnswer(body);
-        if (error != null) return new ApiResponse(false, error, null);
-        return interviewManager.updateAnswer(answerId, sessionId, studentId, body.questionId, body.questionIndex,
-                body.questionText.trim(), body.answerText.trim())
-                ? new ApiResponse(true, "Answer updated.", null)
-                : new ApiResponse(false, "Saved answer not found.", null);
-    }
-
-    @GetMapping("/sessions/{sessionId}/answers/{answerId}")
-    public ApiResponse getAnswer(@PathVariable int sessionId, @PathVariable int answerId,
-                                 HttpServletRequest request) {
-        InterviewAnswer answer = interviewManager.findAnswer(sessionId, answerId, requireStudentId(request));
-        return answer == null ? new ApiResponse(false, "Saved answer not found.", null)
-                : new ApiResponse(true, "Saved answer loaded.", answer);
-    }
-
-    @DeleteMapping("/sessions/{sessionId}/answers/{answerId}")
-    public ApiResponse deleteAnswer(@PathVariable int sessionId, @PathVariable int answerId,
-                                    HttpServletRequest request) {
-        return interviewManager.deleteAnswer(answerId, sessionId, requireStudentId(request))
-                ? new ApiResponse(true, "Answer deleted.", null)
-                : new ApiResponse(false, "Saved answer not found.", null);
-    }
-
-    private String validateAnswer(AnswerRequest body) {
-        if (body == null || body.questionIndex < 0 || body.questionText == null
-                || body.questionText.isBlank() || body.questionText.length() > 4000
-                || body.answerText == null || body.answerText.isBlank() || body.answerText.length() > 4000) {
-            return "Question and answer must contain 1 to 4,000 characters, with a non-negative question index.";
-        }
-        return null;
     }
 
     @PostMapping("/interview/reply")
@@ -1068,7 +820,7 @@ public class MainServlet {
                 || body.question == null || body.question.isBlank() || body.question.length() > 4000
                 || body.answer == null || body.answer.isBlank() || body.answer.length() > 4000
                 || body.previousReply == null || body.previousReply.length() > 600) {
-            return new ApiResponse(false, "The interview turn is incomplete.", null);
+            throw new ValidationException("The interview turn is incomplete.");
         }
         return speechAnalysis.replyToInterview(body);
     }
@@ -1085,11 +837,7 @@ public class MainServlet {
         Student student = studentManager.findById(studentId);
 
         if (student == null) {
-            return new ApiResponse(
-                    false,
-                    "Student not found. Please log in again.",
-                    null
-            );
+            throw new NotFoundException("Student not found. Please log in again.");
         }
 
         LocalDate today = LocalDate.now(reportingZone);
@@ -1296,23 +1044,15 @@ public class MainServlet {
         String studentId = requireStudentId(httpRequest);
 
         if (!interviewManager.isValidCategory(request.category)) {
-            return new ApiResponse(
-                    false,
-                    "Invalid interview category.",
-                    null
-            );
+            throw new ValidationException("Invalid interview category.");
         }
 
         if (request.answers == null || request.answers.length != 5) {
-            return new ApiResponse(
-                    false,
-                    "Five answers are required.",
-                    null
-            );
+            throw new ValidationException("Five answers are required.");
         }
 
         if (request.durationSeconds != null && request.durationSeconds < 0) {
-            return new ApiResponse(false, "Invalid interview duration.", null);
+            throw new ValidationException("Invalid interview duration.");
         }
 
         String difficulty = request.difficulty == null
@@ -1320,11 +1060,7 @@ public class MainServlet {
                 : request.difficulty;
 
         if (!isValidDifficulty(difficulty)) {
-            return new ApiResponse(
-                    false,
-                    "Invalid interview difficulty.",
-                    null
-            );
+            throw new ValidationException("Invalid interview difficulty.");
         }
 
         for (String answer : request.answers) {
@@ -1333,11 +1069,7 @@ public class MainServlet {
                     || answer.isBlank()
                     || answer.length() > 4000) {
 
-                return new ApiResponse(
-                        false,
-                        "Answer all five questions. Each answer must be 4,000 characters or fewer.",
-                        null
-                );
+                throw new ValidationException("Answer all five questions. Each answer must be 4,000 characters or fewer.");
             }
         }
 
@@ -1350,22 +1082,14 @@ public class MainServlet {
         if (questions == null
                 || questions.length != request.answers.length) {
 
-            return new ApiResponse(
-                    false,
-                    "The questions for this interview are no longer available. Start a new interview.",
-                    null
-            );
+            throw new ValidationException("The questions for this interview are no longer available. Start a new interview.");
         }
 
         for (String question : questions) {
 
             if (question == null || question.isBlank()) {
 
-                return new ApiResponse(
-                        false,
-                        "The questions for this interview are incomplete. Start a new interview.",
-                        null
-                );
+                throw new ValidationException("The questions for this interview are incomplete. Start a new interview.");
             }
         }
 
@@ -1395,9 +1119,7 @@ public class MainServlet {
                 request.category,
                 difficulty,
                 reviewData,
-                LocalDateTime.now(reportingZone),
-                questions,
-                request.answers
+                LocalDateTime.now(reportingZone)
         );
 
         return new ApiResponse(
@@ -1532,10 +1254,10 @@ public class MainServlet {
         try {
             date = LocalDateTime.parse(update.date() == null ? "" : update.date());
         } catch (DateTimeParseException error) {
-            return new ApiResponse(false, "Enter a valid practice date and time.", null);
+            throw new ValidationException("Enter a valid practice date and time.");
         }
         if (date.getYear() < 1000 || date.getYear() > 9999) {
-            return new ApiResponse(false, "Enter a valid practice date and time.", null);
+            throw new ValidationException("Enter a valid practice date and time.");
         }
 
         int changed = switch (kind) {
@@ -1553,9 +1275,10 @@ public class MainServlet {
             default -> 0;
         };
 
-        return changed > 0
-                ? new ApiResponse(true, "Practice updated.", null)
-                : new ApiResponse(false, "Practice not found.", null);
+        if (changed == 0) {
+            throw new NotFoundException("Practice not found.");
+        }
+        return new ApiResponse(true, "Practice updated.", null);
     }
 
     public record ActivityUpdate(String date) {}
@@ -1589,9 +1312,10 @@ public class MainServlet {
             default -> 0;
         };
 
-        return deleted > 0
-                ? new ApiResponse(true, "Practice deleted.", null)
-                : new ApiResponse(false, "Practice not found.", null);
+        if (deleted == 0) {
+            throw new NotFoundException("Practice not found.");
+        }
+        return new ApiResponse(true, "Practice deleted.", null);
     }
 
     public record PracticeActivity(
@@ -1626,11 +1350,7 @@ public class MainServlet {
                 interviewManager.findSession(sessionId, studentId);
 
         if (session == null) {
-            return new ApiResponse(
-                    false,
-                    "Interview result not found.",
-                    null
-            );
+            throw new NotFoundException("Interview result not found.");
         }
 
         return new ApiResponse(
@@ -1662,28 +1382,6 @@ public class MainServlet {
         public String currentPassword;
         public String newPassword;
         public String confirmPassword;
-    }
-
-    public static class QuestionRequest {
-        public String category;
-        public String difficulty;
-        public String text;
-    }
-
-    public static class SessionRequest {
-        public String category;
-        public String difficulty;
-        public String title;
-        public String roleTopic;
-        public String status = "In Progress";
-        public String notes;
-    }
-
-    public static class AnswerRequest {
-        public Integer questionId;
-        public int questionIndex;
-        public String questionText;
-        public String answerText;
     }
 
     private record ProfileView(String studentId, String name, String email, String bio) {}
@@ -1776,38 +1474,17 @@ public class MainServlet {
     public static class HistoryView {
 
         public int sessionId;
-        public String category, title, roleTopic, notes, date, status, difficulty;
+        public String category, date, status, difficulty;
         public double totalScore;
 
         public HistoryView(InterviewSession s) {
 
             sessionId = s.getSessionId();
             category = s.getCategory();
-            title = s.getTitle();
-            roleTopic = s.getRoleTopic();
-            notes = s.getNotes();
             date = s.getDate();
             status = s.getStatus();
             difficulty = s.getDifficulty();
             totalScore = s.getTotalScore();
-        }
-    }
-
-    public static class SessionView {
-        public int sessionId;
-        public String category, title, roleTopic, notes, difficulty, status, date;
-        public double totalScore;
-
-        SessionView(InterviewSession session) {
-            sessionId = session.getSessionId();
-            category = session.getCategory();
-            title = session.getTitle();
-            roleTopic = session.getRoleTopic();
-            notes = session.getNotes();
-            difficulty = session.getDifficulty();
-            status = session.getStatus();
-            date = session.getDate();
-            totalScore = session.getTotalScore();
         }
     }
 

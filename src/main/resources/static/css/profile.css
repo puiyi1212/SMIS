@@ -461,7 +461,9 @@
 
 .profile-account {
     justify-content: space-between;
-    margin-top: 9px;
+    margin-top: 16px;
+    padding-top: 13px;
+    border-top: 1px solid var(--line);
 }
 
 .profile-password-form {
@@ -470,15 +472,18 @@
     border-top: 1px solid var(--line);
 }
 
+/* Keep Current password in the first column on its own row. */
+.profile-password-current {
+    grid-column: 1;
+}
+
+.profile-password-current + .profile-field {
+    grid-column: 1;
+}
+
 .profile-password-form h3 {
     margin: 0 0 10px;
     font-size: .96rem;
-}
-
-.profile-password-fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-    gap: 12px;
 }
 
 .profile-account p,

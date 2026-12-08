@@ -1,6 +1,5 @@
 /* My History page: loads practice records, renders summary cards, an SVG score
    bar chart, and the practice records table with edit/delete actions. */
-const API = "/api";
 const INTERVIEW_BATTLE_METRICS = ["Content", "Structure", "Clarity", "Confidence", "Engagement"];
 const AI_SCORE_LABELS = ["Relevance", "Structure", "Specificity", "Completeness", "Language clarity"];
 const RULE_SCORE_LABELS = ["Relevance", "Communication", "Confidence proxy", "Content quality", "Language & grammar"];
@@ -11,9 +10,6 @@ const monthFormat = new Intl.DateTimeFormat("en-GB", {month: "short", year: "num
 const timeFormat = new Intl.DateTimeFormat("en-US", {hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC"});
 
 let records = [];
-let sessions = [];
-let questions = [];
-let activeAnswerSessionId = null;
 let chartRange = "week";
 const periodOffsets = {day: 0, week: 0, month: 0, year: 0};
 const CHART_RANGES = [
@@ -25,20 +21,6 @@ const CHART_RANGES = [
 
 function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-
-async function api(path, options = {}) {
-    const response = await fetch(API + path, {
-        headers: {"Content-Type": "application/json"},
-        cache: "no-store",
-        ...options
-    });
-    if (response.status === 401) {
-        window.location.replace("index.html");
-        throw new Error("Please log in.");
-    }
-    if (!response.ok) throw new Error("Server error: " + response.status);
-    return await response.json();
 }
 
 function practiceDate(record) {
@@ -276,7 +258,7 @@ function renderTable() {
 
 async function loadHistory() {
     try {
-        const activity = await api("/activity");
+        const activity = await apiRequest("/activity");
         if (!activity.success) throw new Error(activity.message);
         records = activity.data.map(record => ({
             ...record,
@@ -292,328 +274,6 @@ async function loadHistory() {
         chartStatus.hidden = false;
         document.getElementById("practiceRows").innerHTML = '<tr><td colspan="5">Could not load history.</td></tr>';
     }
-}
-
-function managerMessage(id, message) {
-    document.getElementById(id).textContent = message;
-}
-
-async function loadManagerCategories() {
-    const categories = await api("/categories");
-    for (const id of ["sessionCategory", "questionCategory"]) {
-        const select = document.getElementById(id);
-        select.innerHTML = categories.map(category =>
-            `<option value="${escapeHtml(category.name)}">${escapeHtml(category.name)}</option>`
-        ).join("");
-    }
-    const filter = document.getElementById("questionFilterCategory");
-    filter.innerHTML = '<option value="">All categories</option>' + categories.map(category =>
-        `<option value="${escapeHtml(category.name)}">${escapeHtml(category.name)}</option>`
-    ).join("");
-}
-
-function renderSessions() {
-    const target = document.getElementById("sessionCards");
-    if (!sessions.length) {
-        target.innerHTML = '<p class="history-status">No interview sessions yet. Create one above or finish an interview.</p>';
-        return;
-    }
-    target.innerHTML = sessions.map(session => `<article class="manager-card">
-        <div><strong>${escapeHtml(session.title || session.category)}</strong>
-          <p>${escapeHtml(session.category)} · ${escapeHtml(session.difficulty)} · ${escapeHtml(session.status)}</p>
-          ${session.roleTopic ? `<p>${escapeHtml(session.roleTopic)}</p>` : ""}
-          ${session.notes ? `<p>${escapeHtml(session.notes)}</p>` : ""}
-        </div>
-        <div class="manager-card__actions">
-          <button type="button" class="secondary" data-session-action="answers" data-id="${session.sessionId}">Answers</button>
-          <button type="button" class="secondary" data-session-action="edit" data-id="${session.sessionId}">Edit</button>
-          <button type="button" class="manager-danger" data-session-action="delete" data-id="${session.sessionId}">Delete</button>
-        </div>
-      </article>`).join("");
-}
-
-async function loadSessions() {
-    const response = await api("/sessions");
-    if (!response.success) throw new Error(response.message);
-    sessions = response.data;
-    renderSessions();
-}
-
-function resetSessionForm() {
-    document.getElementById("sessionForm").reset();
-    document.getElementById("sessionId").value = "";
-    document.getElementById("sessionStatus").value = "In Progress";
-    document.getElementById("sessionSubmit").textContent = "Create session";
-    document.getElementById("sessionCancel").hidden = true;
-}
-
-function editSession(session) {
-    document.getElementById("sessionId").value = session.sessionId;
-    document.getElementById("sessionTitle").value = session.title || "";
-    document.getElementById("sessionCategory").value = session.category;
-    document.getElementById("sessionDifficulty").value = session.difficulty;
-    document.getElementById("sessionRoleTopic").value = session.roleTopic || "";
-    document.getElementById("sessionStatus").value = session.status;
-    document.getElementById("sessionNotes").value = session.notes || "";
-    document.getElementById("sessionSubmit").textContent = "Save changes";
-    document.getElementById("sessionCancel").hidden = false;
-    document.getElementById("sessionTitle").focus();
-}
-
-async function loadAnswers(sessionId) {
-    activeAnswerSessionId = sessionId;
-    const session = sessions.find(item => item.sessionId === sessionId);
-    document.getElementById("answerManagerTitle").textContent =
-        `Saved answers · ${session?.title || session?.category || "Interview"}`;
-    document.getElementById("answerManager").hidden = false;
-    resetAnswerForm();
-    const result = await api(`/sessions/${sessionId}/answers`);
-    if (!result.success) throw new Error(result.message);
-    renderAnswers(result.data);
-    document.getElementById("answerManager").scrollIntoView({block: "nearest"});
-}
-
-function renderAnswers(answers) {
-    const target = document.getElementById("answerCards");
-    if (!answers.length) {
-        target.innerHTML = '<p class="history-status">No answers saved for this session.</p>';
-        return;
-    }
-    target.innerHTML = answers.map(answer => `<article class="manager-card">
-        <div><strong>Question ${answer.questionIndex + 1}: ${escapeHtml(answer.questionText)}</strong>
-          <p>${escapeHtml(answer.answerText)}</p>
-        </div>
-        <div class="manager-card__actions">
-          <button type="button" class="secondary" data-answer-action="edit" data-id="${answer.answerId}">Edit</button>
-          <button type="button" class="manager-danger" data-answer-action="delete" data-id="${answer.answerId}">Delete</button>
-        </div>
-      </article>`).join("");
-}
-
-function resetAnswerForm() {
-    document.getElementById("answerForm").reset();
-    document.getElementById("answerId").value = "";
-    document.getElementById("answerIndex").value = "1";
-    document.getElementById("answerSubmit").textContent = "Save answer";
-    document.getElementById("answerCancel").hidden = true;
-}
-
-function renderQuestions() {
-    const target = document.getElementById("questionCards");
-    if (!questions.length) {
-        target.innerHTML = '<p class="history-status">Your saved question bank is empty.</p>';
-        return;
-    }
-    target.innerHTML = questions.map(question => `<article class="manager-card">
-        <div><strong>${escapeHtml(question.category)} · ${escapeHtml(question.difficulty)}</strong>
-          <p>${escapeHtml(question.description)}</p>
-        </div>
-        <div class="manager-card__actions">
-          <button type="button" class="secondary" data-question-action="view" data-id="${question.questionId}">View</button>
-          <button type="button" class="secondary" data-question-action="edit" data-id="${question.questionId}">Edit</button>
-          <button type="button" class="manager-danger" data-question-action="delete" data-id="${question.questionId}">Delete</button>
-        </div>
-      </article>`).join("");
-}
-
-function refreshAnswerQuestionOptions() {
-    const select = document.getElementById("answerQuestionId");
-    const selected = select.value;
-    select.innerHTML = '<option value="">No link</option>' + questions.map(question =>
-        `<option value="${question.questionId}">${escapeHtml(question.category)} · ${escapeHtml(question.description)}</option>`
-    ).join("");
-    if (questions.some(question => String(question.questionId) === selected)) select.value = selected;
-}
-
-async function loadQuestions() {
-    const category = document.getElementById("questionFilterCategory").value;
-    const difficulty = document.getElementById("questionFilterDifficulty").value;
-    const params = new URLSearchParams();
-    if (category) params.set("category", category);
-    if (difficulty) params.set("difficulty", difficulty);
-    const query = params.toString();
-    const result = await api("/question-bank" + (query ? `?${query}` : ""));
-    if (!result.success) throw new Error(result.message);
-    questions = result.data;
-    renderQuestions();
-    refreshAnswerQuestionOptions();
-}
-
-function resetQuestionForm() {
-    document.getElementById("questionForm").reset();
-    document.getElementById("questionId").value = "";
-    document.getElementById("questionSubmit").textContent = "Add question";
-    document.getElementById("questionCancel").hidden = true;
-}
-
-function initManagers() {
-    const sessionForm = document.getElementById("sessionForm");
-    sessionForm.addEventListener("submit", async event => {
-        event.preventDefault();
-        const id = document.getElementById("sessionId").value;
-        const body = {
-            title: document.getElementById("sessionTitle").value.trim(),
-            category: document.getElementById("sessionCategory").value,
-            difficulty: document.getElementById("sessionDifficulty").value,
-            roleTopic: document.getElementById("sessionRoleTopic").value.trim(),
-            status: document.getElementById("sessionStatus").value,
-            notes: document.getElementById("sessionNotes").value.trim()
-        };
-        try {
-            const result = await api(id ? `/sessions/${id}` : "/sessions", {
-                method: id ? "PUT" : "POST", body: JSON.stringify(body)
-            });
-            if (!result.success) throw new Error(result.message);
-            managerMessage("sessionManagerStatus", result.message);
-            resetSessionForm();
-            await loadSessions();
-        } catch (error) {
-            managerMessage("sessionManagerStatus", error.message || "Could not save this session.");
-        }
-    });
-    document.getElementById("sessionCancel").addEventListener("click", resetSessionForm);
-    document.getElementById("sessionCards").addEventListener("click", async event => {
-        const button = event.target.closest("[data-session-action]");
-        if (!button) return;
-        const session = sessions.find(item => item.sessionId === Number(button.dataset.id));
-        if (!session) return;
-        try {
-            if (button.dataset.sessionAction === "edit") editSession(session);
-            if (button.dataset.sessionAction === "answers") await loadAnswers(session.sessionId);
-            if (button.dataset.sessionAction === "delete"
-                && window.confirm(`Delete "${session.title || session.category}" and its saved answers?`)) {
-                const result = await api(`/sessions/${session.sessionId}`, {method: "DELETE"});
-                if (!result.success) throw new Error(result.message);
-                if (activeAnswerSessionId === session.sessionId) {
-                    activeAnswerSessionId = null;
-                    document.getElementById("answerManager").hidden = true;
-                }
-                managerMessage("sessionManagerStatus", result.message);
-                await loadSessions();
-                await loadHistory();
-            }
-        } catch (error) {
-            managerMessage("sessionManagerStatus", error.message || "Could not update this session.");
-        }
-    });
-
-    document.getElementById("answerForm").addEventListener("submit", async event => {
-        event.preventDefault();
-        if (activeAnswerSessionId === null) return;
-        const id = document.getElementById("answerId").value;
-        const body = {
-            questionId: document.getElementById("answerQuestionId").value
-                ? Number(document.getElementById("answerQuestionId").value) : null,
-            questionIndex: Number(document.getElementById("answerIndex").value) - 1,
-            questionText: document.getElementById("answerQuestion").value.trim(),
-            answerText: document.getElementById("answerText").value.trim()
-        };
-        try {
-            const path = `/sessions/${activeAnswerSessionId}/answers` + (id ? `/${id}` : "");
-            const result = await api(path, {method: id ? "PUT" : "POST", body: JSON.stringify(body)});
-            if (!result.success) throw new Error(result.message);
-            managerMessage("answerManagerStatus", result.message);
-            resetAnswerForm();
-            await loadAnswers(activeAnswerSessionId);
-        } catch (error) {
-            managerMessage("answerManagerStatus", error.message || "Could not save this answer.");
-        }
-    });
-    document.getElementById("answerQuestionId").addEventListener("change", event => {
-        const selected = questions.find(question => question.questionId === Number(event.target.value));
-        if (selected) document.getElementById("answerQuestion").value = selected.description;
-    });
-    document.getElementById("answerCancel").addEventListener("click", resetAnswerForm);
-    document.getElementById("answerCards").addEventListener("click", async event => {
-        const button = event.target.closest("[data-answer-action]");
-        if (!button || activeAnswerSessionId === null) return;
-        const answerId = Number(button.dataset.id);
-        try {
-            if (button.dataset.answerAction === "edit") {
-                const result = await api(`/sessions/${activeAnswerSessionId}/answers/${answerId}`);
-                if (!result.success) throw new Error(result.message);
-                const answer = result.data;
-                document.getElementById("answerId").value = answer.answerId;
-                document.getElementById("answerQuestionId").value = answer.questionId ?? "";
-                document.getElementById("answerIndex").value = answer.questionIndex + 1;
-                document.getElementById("answerQuestion").value = answer.questionText;
-                document.getElementById("answerText").value = answer.answerText;
-                document.getElementById("answerSubmit").textContent = "Save changes";
-                document.getElementById("answerCancel").hidden = false;
-            } else if (button.dataset.answerAction === "delete"
-                && window.confirm("Delete this saved answer?")) {
-                const result = await api(`/sessions/${activeAnswerSessionId}/answers/${answerId}`, {method: "DELETE"});
-                if (!result.success) throw new Error(result.message);
-                managerMessage("answerManagerStatus", result.message);
-                await loadAnswers(activeAnswerSessionId);
-            }
-        } catch (error) {
-            managerMessage("answerManagerStatus", error.message || "Could not update this answer.");
-        }
-    });
-
-    document.getElementById("questionForm").addEventListener("submit", async event => {
-        event.preventDefault();
-        const id = document.getElementById("questionId").value;
-        const body = {
-            category: document.getElementById("questionCategory").value,
-            difficulty: document.getElementById("questionDifficulty").value,
-            text: document.getElementById("questionText").value.trim()
-        };
-        try {
-            const path = "/question-bank/items" + (id ? `/${id}` : "");
-            const result = await api(path, {method: id ? "PUT" : "POST", body: JSON.stringify(body)});
-            if (!result.success) throw new Error(result.message);
-            managerMessage("questionManagerStatus", result.message);
-            resetQuestionForm();
-            await loadQuestions();
-        } catch (error) {
-            managerMessage("questionManagerStatus", error.message || "Could not save this question.");
-        }
-    });
-    document.getElementById("questionCancel").addEventListener("click", resetQuestionForm);
-    for (const id of ["questionFilterCategory", "questionFilterDifficulty"]) {
-        document.getElementById(id).addEventListener("change", () => {
-            loadQuestions().catch(error =>
-                managerMessage("questionManagerStatus", error.message || "Could not filter saved questions."));
-        });
-    }
-    document.getElementById("questionCards").addEventListener("click", async event => {
-        const button = event.target.closest("[data-question-action]");
-        if (!button) return;
-        const id = Number(button.dataset.id);
-        try {
-            if (button.dataset.questionAction === "view") {
-                const result = await api(`/question-bank/items/${id}`);
-                if (!result.success) throw new Error(result.message);
-                const question = result.data;
-                managerMessage("questionDetails",
-                    `${question.category} · ${question.difficulty}: ${question.description}`);
-            } else if (button.dataset.questionAction === "edit") {
-                const question = questions.find(item => item.questionId === id);
-                if (!question) return;
-                document.getElementById("questionId").value = id;
-                document.getElementById("questionCategory").value = question.category;
-                document.getElementById("questionDifficulty").value = question.difficulty;
-                document.getElementById("questionText").value = question.description;
-                document.getElementById("questionSubmit").textContent = "Save changes";
-                document.getElementById("questionCancel").hidden = false;
-            } else if (button.dataset.questionAction === "delete"
-                && window.confirm("Delete this saved question?")) {
-                const result = await api(`/question-bank/items/${id}`, {method: "DELETE"});
-                if (!result.success) throw new Error(result.message);
-                managerMessage("questionManagerStatus", result.message);
-                await loadQuestions();
-            }
-        } catch (error) {
-            managerMessage("questionManagerStatus", error.message || "Could not update this question.");
-        }
-    });
-
-    Promise.all([loadManagerCategories(), loadSessions(), loadQuestions()]).catch(error => {
-        managerMessage("sessionManagerStatus", error.message || "Could not load interview sessions.");
-        managerMessage("questionManagerStatus", error.message || "Could not load saved questions.");
-    });
 }
 
 function openDialog(record) {
@@ -647,7 +307,7 @@ async function submitPractice(event) {
     status.textContent = "Saving…";
     try {
         const options = {method: "PUT", body: JSON.stringify({date: `${date}T${time}`})};
-        const result = await api(dialog.dataset.editPath, options);
+        const result = await apiRequest(dialog.dataset.editPath, options);
         if (!result.success) throw new Error(result.message);
         dialog.close();
         await loadHistory();
@@ -709,7 +369,6 @@ function initChartLabel() {
 }
 
 function init() {
-    initManagers();
     initChartLabel();
     const rangePicker = document.querySelectorAll(".history-range-picker button[data-range]");
     rangePicker.forEach(button => button.addEventListener("click", () => {

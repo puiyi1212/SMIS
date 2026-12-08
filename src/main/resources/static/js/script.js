@@ -23,9 +23,15 @@ async function apiRequest(path, options = {}) {
         cache: "no-store",
         ...options
     });
-    if (response.status === 401) {
+    if (response.status === 401 && path !== "/login") {
         window.location.replace("index.html");
         throw new Error("Please log in.");
+    }
+    if (response.status === 400 || response.status === 401 || response.status === 404) {
+        const result = await response.json().catch(() => null);
+        if (result?.success === false && typeof result.message === "string") {
+            return result;
+        }
     }
     if (!response.ok) {
         const error = new Error("Server error: " + response.status);

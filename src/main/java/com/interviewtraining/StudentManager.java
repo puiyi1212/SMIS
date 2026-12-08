@@ -17,23 +17,22 @@ public class StudentManager {
         this.database = database;
     }
 
-    public String registerStudent(String studentId, String name, String email, String password) {
+    public void registerStudent(String studentId, String name, String email, String password) {
         if (studentId == null || name == null || email == null || password == null
                 || studentId.trim().isEmpty() || name.trim().isEmpty()
                 || email.trim().isEmpty() || password.length() < 6) {
-            return "Please complete every field. Password must contain at least 6 characters.";
+            throw new ValidationException("Please complete every field. Password must contain at least 6 characters.");
         }
 
         if (studentId.trim().length() > 191 || email.trim().length() > 254) {
-            return "Student ID or email is too long.";
+            throw new ValidationException("Student ID or email is too long.");
         }
 
         try {
             database.update("INSERT INTO students (student_id, name, email, password_hash) VALUES (?, ?, ?, ?)",
                     studentId.trim(), name.trim(), email.trim(), passwords.encode(password));
-            return "SUCCESS";
         } catch (DuplicateKeyException duplicate) {
-            return "Student ID or email is already registered.";
+            throw new ValidationException("Student ID or email is already registered.");
         }
     }
 
@@ -52,25 +51,32 @@ public class StudentManager {
                 rows -> rows.next() ? readStudent(rows) : null, studentId);
     }
 
-    public String changePassword(String studentId, String currentPassword, String newPassword,
+    public void changePassword(String studentId, String currentPassword, String newPassword,
                                  String confirmPassword) {
         if (currentPassword == null || currentPassword.isEmpty() || confirmPassword == null) {
-            return "Complete all password fields.";
+            throw new ValidationException("Complete all password fields.");
         }
         String validationError = Student.validateNewPassword(newPassword, confirmPassword);
-        if (validationError != null) return validationError;
+        if (validationError != null) {
+            throw new ValidationException(validationError);
+        }
 
         String currentHash = database.query(
                 "SELECT password_hash FROM students WHERE student_id = ?",
                 rows -> rows.next() ? rows.getString("password_hash") : null,
                 studentId);
-        if (currentHash == null || !passwords.matches(currentPassword, currentHash)) {
-            return "Current password is incorrect.";
+        if (currentHash == null) {
+            throw new NotFoundException("Student not found.");
+        }
+        if (!passwords.matches(currentPassword, currentHash)) {
+            throw new ValidationException("Current password is incorrect.");
         }
 
         int changed = database.update("UPDATE students SET password_hash = ? WHERE student_id = ? AND password_hash = ?",
                 passwords.encode(newPassword), studentId, currentHash);
-        return changed == 1 ? "SUCCESS" : "Password was changed by another request. Try again.";
+        if (changed != 1) {
+            throw new ValidationException("Password was changed by another request. Try again.");
+        }
     }
 
     public int getStudentCount() {
